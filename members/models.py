@@ -17,6 +17,10 @@ class Member(NameParts, models.Model):
     # members can share one, e.g. a parent's account for their children.
     account = models.ForeignKey('network.MemberAccount', on_delete=models.SET_NULL, null=True, blank=True,
                                 related_name='memberships')
+    # A dependant's record: the person on the account it's for (network.AccountPerson), whose details
+    # in the account keep this copy up to date (network/people.py).
+    account_person = models.ForeignKey('network.AccountPerson', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='memberships')
 
     class AccountRole(models.TextChoices):
         NONE = '', 'Not linked'
@@ -171,6 +175,9 @@ class MemberApplication(NameParts, models.Model):
     # Set when someone applies from their Dojo account; the member made on approval is linked to it.
     account = models.ForeignKey('network.MemberAccount', on_delete=models.SET_NULL, null=True, blank=True,
                                 related_name='applications')
+    # Applied for someone on the account (network.AccountPerson): the member made on approval is theirs.
+    account_person = models.ForeignKey('network.AccountPerson', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='applications')
     # Applying for themselves (rather than, say, their child): the member made on approval is the account holder's own record.
     for_account_holder = models.BooleanField(default=False)
 

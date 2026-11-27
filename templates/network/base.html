@@ -30,6 +30,30 @@
         .p-hero .p-title-row { margin: .375rem 0 0; }
         .p-hero .p-title { font-size: 1.625rem; }
         .p-hero .p-subtitle { font-size: .9375rem; }
+        /* Right of the title (e.g. My details' switcher between the people on the account): tight right,
+           growing to the left, as in a club's member portal. */
+        .p-hero .n-header-right { margin-left: auto; align-self: center; margin-top: .375rem; display: flex; align-items: center;
+                                  gap: .5rem; max-width: 100%; min-width: 0; }
+        .p-hero .n-header-right .p-segmented { min-width: 0; }
+        .n-add-person { flex: 0 0 auto; display: inline-flex; align-items: center; gap: .25rem; padding: .375rem .75rem; border-radius: 10px;
+                        font-size: .875rem; font-weight: 600; color: var(--p-on-brand) !important; text-decoration: none !important;
+                        background: rgba(255, 255, 255, .14); }
+        .n-add-person:hover { background: rgba(255, 255, 255, .22); }
+        .n-add-person.current { background: rgba(255, 255, 255, .94); color: #1c1c1e !important; }
+        @media (max-width: 575.98px) { .n-add-person .n-add-text { display: none; } }
+        /* A club's join card with several people on the account, and the who's-joining pop-up. */
+        .n-household { list-style: none; margin: 0 0 .25rem; padding: 0; display: grid; gap: .375rem; }
+        .n-household li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+        .n-household-name { font-weight: 600; }
+        .n-who { border: 0; border-radius: 16px; padding: 1.25rem; width: min(28rem, calc(100vw - 2rem)); box-shadow: 0 20px 50px rgba(0, 0, 0, .25); }
+        .n-who::backdrop { background: rgba(15, 23, 42, .45); }
+        .n-who-title { font-size: 1.25rem; font-weight: 700; margin: 0 0 .25rem; }
+        .n-who-list { display: grid; gap: .5rem; }
+        .n-who-option { display: flex; align-items: center; gap: .75rem; padding: .75rem .875rem; border: 1px solid rgba(0, 0, 0, .12); border-radius: 12px; cursor: pointer; margin: 0; }
+        .n-who-option:has(input:checked) { border-color: var(--p-accent); background: rgba(37, 99, 235, .06); }
+        .n-who-option.is-disabled { cursor: default; opacity: .65; }
+        .n-who-option .form-check-input { margin: 0; flex: 0 0 auto; }
+        .n-who-add { display: inline-flex; align-items: center; gap: .375rem; margin-top: .75rem; font-size: .875rem; font-weight: 600; }
         /* Club map pins: the Dojo app icon, its point on the club's address (see dojoPin below). */
         .n-pin { display: flex; flex-direction: column; align-items: center; cursor: pointer; transform-origin: 50% 100%; transition: transform .15s ease-out; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35)); }
         .n-pin-badge { border: 2px solid #fff; border-radius: 10px; overflow: hidden; line-height: 0; background: #15171a; transition: border-color .15s ease; }
@@ -65,6 +89,7 @@
         </a>
         <div class="p-title-row"><h1 class="p-title">{% block page_title %}{% endblock %}</h1></div>
         {% block page_subtitle %}{% endblock %}
+        {% block header_right %}{% endblock %}
     </div>
 </header>
 

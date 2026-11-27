@@ -1,0 +1,12 @@
+{% comment %}
+My details: switch between the account holder and the people on their account, or add someone.
+The same switcher as a club's member portal. Needs: switcher (network.views._people_switcher).
+{% endcomment %}
+<div class="n-header-right p-family" role="navigation" aria-label="People on your account">
+    <div class="p-segmented">
+        {% for person in switcher.people %}
+        <a href="{{ person.url }}" class="{% if person.current %}current{% endif %}"{% if person.current %} aria-current="page"{% endif %} title="{{ person.name }}"><span class="p-name-full">{{ person.name }}</span><span class="p-name-short" aria-hidden="true">{{ person.short_name }}</span></a>
+        {% endfor %}
+    </div>
+    <a href="{{ switcher.add_url }}" class="n-add-person{% if switcher.adding %} current{% endif %}" title="Add someone you look after, such as your child"{% if switcher.adding %} aria-current="page"{% endif %}><i class="bi bi-person-plus-fill"></i><span class="n-add-text">Add someone</span></a>
+</div>

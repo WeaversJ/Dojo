@@ -1,0 +1,84 @@
+{% extends 'network/base.html' %}
+{% block title %}{% if person %}{{ person.name }}{% else %}Add someone{% endif %} · My details · Dojo{% endblock %}
+{% block page_title %}{% if person %}{{ person.first_name }}'s details{% else %}Add someone{% endif %}{% endblock %}
+{% block bar_title %}My details{% endblock %}
+{% block header_right %}{% include "network/_people_switcher.html" %}{% endblock %}
+{% block content %}
+<p class="p-lead">{% if person %}Kept in your account, so you can apply for {{ person.first_name }} to join clubs without typing their details again.{% else %}Add someone you look after, such as your child. Fill in their details once, then apply for them to join clubs, on their own or with others on your account.{% endif %}</p>
+{% for error in errors %}
+<div class="p-banner is-error" role="alert"><i class="bi bi-exclamation-circle-fill"></i><span>{{ error }}</span></div>
+{% endfor %}
+<form method="post" id="personForm">
+    {% csrf_token %}
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    <datalist id="pronoun-options">{% for p in pronoun_suggestions %}<option value="{{ p }}">{% endfor %}</datalist>
+    <div class="portal-grid p-dash">
+        <section class="p-group">
+            <div class="p-section"><h2>Name</h2></div>
+            <div class="card"><div class="card-body">
+                <div class="row g-3">
+                    <div class="col-sm-6">
+                        <label class="form-label" for="p-first">First name</label>
+                        <input type="text" name="first_name" id="p-first" value="{{ name.first_name }}" class="form-control" maxlength="150" required autocomplete="off">
+                    </div>
+                    <div class="col-sm-6">
+                        <label class="form-label" for="p-surname">Surname</label>
+                        <input type="text" name="surname" id="p-surname" value="{{ name.surname }}" class="form-control" maxlength="150" autocomplete="off">
+                    </div>
+                </div>
+            </div></div>
+        </section>
+        {% for group in groups.personal %}
+        <section class="p-group">
+            <div class="p-section"><h2>{{ group.title }}</h2></div>
+            <div class="card"><div class="card-body">
+                {% if group.note %}<p class="p-caption mb-3">{{ group.note }}</p>{% endif %}
+                <div class="row g-3">
+                    {% for f in group.fields %}{% include "network/_detail_field.html" %}{% endfor %}
+                </div>
+            </div></div>
+        </section>
+        {% endfor %}
+        <section class="p-group">
+            <div class="p-section"><h2>Contact details</h2></div>
+            <div class="card"><div class="card-body">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" name="own_contact" value="1" id="p-own" {% if own_contact %}checked{% endif %}>
+                    <label class="form-check-label" for="p-own">Give them their own address, phone and emergency contacts</label>
+                </div>
+                <p class="p-caption mt-2 mb-0" id="p-shared-note"{% if own_contact %} hidden{% endif %}>Clubs get yours from <a href="{% url 'network_details' %}">your details</a>: {% if account.address_line1 or account.postcode %}{{ account.address_line1 }}{% if account.postcode %}, {{ account.postcode }}{% endif %}{% else %}no address yet{% endif %}{% if account.phone %} · {{ account.phone }}{% endif %}{% if account.emergency_contact_name %} · emergency contact {{ account.emergency_contact_name }}{% endif %}. You're their parent or guardian.</p>
+            </div></div>
+        </section>
+        {% for group in groups.contact %}
+        <section class="p-group" data-own-contact{% if not own_contact %} hidden{% endif %}>
+            <div class="p-section"><h2>{{ group.title }}</h2></div>
+            <div class="card"><div class="card-body">
+                {% if group.note %}<p class="p-caption mb-3">{{ group.note }}</p>{% endif %}
+                <div class="row g-3">
+                    {% for f in group.fields %}{% include "network/_detail_field.html" %}{% endfor %}
+                </div>
+            </div></div>
+        </section>
+        {% endfor %}
+    </div>
+
+    <div class="card mt-4"><div class="card-body d-flex flex-wrap align-items-center gap-3">
+        <span class="p-caption flex-grow-1">{% if clubs %}Saving also updates {{ person.first_name }}'s details at {{ clubs|join:", " }}. Each club gets only the details it records.{% elif person %}Saved details are used when you apply for {{ person.first_name }} to join a club.{% else %}Once added, you can apply for them from any club's page in Find clubs.{% endif %}</span>
+        {% if person %}
+        <button type="submit" name="action" value="remove" class="btn btn-outline-danger" formnovalidate
+                data-confirm="Take {{ person.name }} off your account?{% if clubs %} {{ clubs|join:', ' }} keep{% if clubs|length == 1 %}s{% endif %} their records, but they won't be updated from your account any more.{% endif %}">Remove from my account</button>
+        {% endif %}
+        <button type="submit" class="btn btn-dark">{% if person %}Save {{ person.first_name }}'s details{% else %}Add to my account{% endif %}</button>
+    </div></div>
+</form>
+<script>
+(function () {
+    var own = document.getElementById('p-own'), note = document.getElementById('p-shared-note');
+    function apply() {
+        document.querySelectorAll('[data-own-contact]').forEach(function (el) { el.hidden = !own.checked; });
+        note.hidden = own.checked;
+    }
+    own.addEventListener('change', apply);
+})();
+</script>
+{% endblock %}

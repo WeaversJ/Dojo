@@ -5,6 +5,8 @@ from . import views
 urlpatterns = [
     path('account/', views.HomeView.as_view(), name='network_home'),
     path('account/details/', views.DetailsView.as_view(), name='network_details'),
+    path('account/details/add/', views.PersonDetailsView.as_view(), name='network_person_add'),
+    path('account/details/people/<int:pk>/', views.PersonDetailsView.as_view(), name='network_person'),
     path('account/progression/', views.ProgressionView.as_view(), name='network_progression'),
     path('account/memberships/<int:pk>/leave/', views.LeaveClubView.as_view(), name='network_leave'),
     path('account/signup/', views.SignUpView.as_view(), name='network_signup'),
@@ -22,5 +24,6 @@ urlpatterns = [
     path('clubs/<slug:slug>/', views.ClubView.as_view(), name='network_club'),
     path('clubs/<slug:slug>/favourite/', views.FavouriteView.as_view(), name='network_favourite'),
     path('clubs/<slug:slug>/join/', views.JoinClubView.as_view(), name='network_join'),
+    path('clubs/<slug:slug>/join/review/', views.JoinReviewView.as_view(), name='network_join_review'),
     path('clubs/<slug:slug>/review/', views.ReviewView.as_view(), name='network_review'),
 ]
