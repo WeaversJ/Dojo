@@ -148,6 +148,14 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
     template_name = 'network/password_reset_confirm.html'
     success_url = reverse_lazy('network_password_reset_complete')
 
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        # The link came to their email, so the address is theirs (e.g. a new account moved off a parent's).
+        account = getattr(form.user, 'member_account', None)
+        if account is not None:
+            accounts.mark_verified(account)
+        return response
+
 
 class PasswordResetCompleteView(auth_views.PasswordResetCompleteView):
     template_name = 'network/password_reset_complete.html'
@@ -447,6 +455,50 @@ class JoinReviewView(AccountRequiredMixin, View):
             return self._render(request, org, applicants, request.POST, errors)
         return render(request, 'members/signup_done.html', {
             'org': org, 'account': self.account, 'applied_for': [a.name for a in applications]})
+
+
+class SpinOffView(AccountRequiredMixin, View):
+    """
+    Move someone on the account (a child who's grown up) onto their own Dojo account: their club
+    memberships, plans, bookings, grades and applications go with them; the parent stays their
+    parent or guardian at each club, which keeps them linked as a family.
+    """
+
+    def _render(self, request, person, email='', errors=()):
+        from . import spinoff
+        return render(request, 'network/spin_off.html', {
+            'active': 'details', 'account': self.account, 'person': person, 'errors': errors,
+            'email': email, 'moving': spinoff.what_moves(person), 'age': spinoff.age(person), 'min_age': spinoff.MIN_AGE,
+            'favourites': [f.organisation.name for f in self.account.favourites.select_related('organisation')],
+            'switcher': _people_switcher(self.account, person),
+        })
+
+    def get(self, request, pk):
+        from .models import AccountPerson
+        person = get_object_or_404(AccountPerson, pk=pk, account=self.account)
+        return self._render(request, person, person.email if person.own_contact else '')
+
+    def post(self, request, pk):
+        from . import spinoff
+        from .models import AccountPerson
+        person = get_object_or_404(AccountPerson, pk=pk, account=self.account)
+        email = request.POST.get('email', '')
+        errors = spinoff.problems(person, email)
+        if not request.POST.get('confirm'):
+            errors.append(f'Tick to confirm {person.first_name}\'s memberships move to their account.')
+        if errors:
+            return self._render(request, person, email, errors)
+        name = person.first_name
+        account = spinoff.spin_off(person, email)
+        try:
+            spinoff.send_invite(account, self.account)
+        except Exception:
+            messages.warning(request, f'{name} has their own account now, but we couldn\'t email them just now. '
+                                      f'They can use "Forgotten your password?" with {account.email} to sign in.')
+        else:
+            messages.success(request, f'{name} has their own Dojo account now. We\'ve emailed {account.email} a link '
+                                      f'to choose their password. You\'re still their parent or guardian at their clubs.')
+        return redirect('network_details')
 
 
 # ── Club finder ──────────────────────────────────────────────────────────

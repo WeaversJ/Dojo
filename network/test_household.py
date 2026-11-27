@@ -1,5 +1,6 @@
 """People on a Dojo account (a parent's children): My details, applying for several at once, approval and syncing."""
 import io
+import re
 from unittest import mock
 
 from django.contrib.auth.models import User
@@ -217,3 +218,91 @@ class SinglePersonAccountsTests(HouseholdTestBase):
         response = self.client.get(reverse('network_join', kwargs={'slug': self.cardiff.slug}))
         self.assertRedirects(response, reverse('member_signup', kwargs={'org_slug': self.cardiff.slug}),
                              fetch_redirect_response=False)
+
+
+class SpinOffTests(HouseholdTestBase):
+    """A child moved off the parent's account onto their own."""
+
+    def setUp(self):
+        super().setUp()
+        from datetime import date
+        from network.models import FavouriteClub
+        self.add_person(date_of_birth=date(date.today().year - 16, 1, 1).isoformat(), medical_info='Asthma')
+        self.abby = AccountPerson.objects.get()
+        self.url = reverse('network_person_spin_off', kwargs={'pk': self.abby.pk})
+        # Abby and her parent are members at Cardiff, linked as a family; Abby has applied to Newport.
+        self.sam_member = Member.objects.create(organisation=self.cardiff, name='Sam Smith', account=self.account,
+                                                account_role=Member.AccountRole.HOLDER)
+        self.abby_member = Member.objects.create(organisation=self.cardiff, name='Abby Smith', account=self.account,
+                                                 account_role=Member.AccountRole.DEPENDANT, account_person=self.abby)
+        Guardian.objects.create(member=self.abby_member, name='Sam Smith', email='sam@example.com', account=self.account)
+        from members.family import link
+        link(self.sam_member, self.abby_member)
+        self.application = MemberApplication.objects.create(organisation=self.newport, name='Abby Smith', first_name='Abby',
+                                                            account=self.account, account_person=self.abby,
+                                                            for_account_holder=False)
+        for org in (self.cardiff, self.newport, self.london):
+            FavouriteClub.objects.create(account=self.account, organisation=org)
+
+    def test_the_button_is_at_the_bottom_of_their_details(self):
+        page = self.client.get(reverse('network_person', kwargs={'pk': self.abby.pk})).content.decode()
+        self.assertIn('Move to their own account', page)
+        self.assertGreater(page.index('Move to their own account'), page.index("Save Abby's details"))
+        page = self.client.get(self.url).content.decode()
+        self.assertIn('Cardiff Judo', page)
+        self.assertIn('Newport BJJ', page)
+
+    def test_moving_them_takes_memberships_applications_and_favourites_and_keeps_the_family(self):
+        from django.core import mail
+        response = self.client.post(self.url, {'email': 'abby@example.com', 'confirm': '1'})
+        self.assertRedirects(response, reverse('network_details'), fetch_redirect_response=False)
+        self.assertFalse(AccountPerson.objects.exists())
+        abby = self.account_cls().objects.get(user__email='abby@example.com')
+        self.assertEqual((abby.name, abby.medical_info, abby.phone), ('Abby Smith', 'Asthma', self.account.phone))
+        self.abby_member.refresh_from_db()
+        self.assertEqual((self.abby_member.account, self.abby_member.account_role, self.abby_member.account_person),
+                         (abby, Member.AccountRole.HOLDER, None))
+        self.application.refresh_from_db()
+        self.assertEqual((self.application.account, self.application.for_account_holder), (abby, True))
+        # Still a family at the club, with the parent as guardian.
+        self.assertEqual({m.pk for m in family_members(self.abby_member)}, {self.sam_member.pk, self.abby_member.pk})
+        self.assertTrue(Guardian.objects.filter(member=self.abby_member, account=self.account).exists())
+        # Favourites copied; the parent keeps those for clubs they're still connected to (Cardiff) or not Abby's (London).
+        self.assertEqual(set(abby.favourites.values_list('organisation__name', flat=True)),
+                         {'Cardiff Judo', 'Newport BJJ', 'London Karate'})
+        self.assertEqual(set(self.account.favourites.values_list('organisation__name', flat=True)),
+                         {'Cardiff Judo', 'London Karate'})
+        # The parent's My clubs no longer has Abby's membership; she's emailed a link to set her password.
+        self.assertEqual(list(self.account.memberships.all()), [self.sam_member])
+        self.assertEqual(mail.outbox[-1].to, ['abby@example.com'])
+        link = re.search(r'https?://\S+/account/password-reset/\S+/', mail.outbox[-1].body).group(0)
+        path = link.split('://', 1)[1].split('/', 1)[1]
+        client = Client()
+        response = client.get('/' + path, follow=True)
+        client.post(response.redirect_chain[-1][0], {'new_password1': 'a-new-passphrase-9', 'new_password2': 'a-new-passphrase-9'})
+        abby.refresh_from_db()
+        self.assertTrue(abby.is_verified)
+        self.assertTrue(client.login(username='abby@example.com', password='a-new-passphrase-9'))
+
+    def test_they_need_their_own_unused_email_and_to_be_old_enough(self):
+        for email, error in (('sam@example.com', "That&#x27;s your email."), ('', 'Enter the email address'),
+                             ('not-an-email', 'Enter a valid email address.')):
+            self.assertContains(self.client.post(self.url, {'email': email, 'confirm': '1'}), error)
+        self.assertContains(self.client.post(self.url, {'email': 'abby@example.com'}), 'Tick to confirm')
+        from datetime import date
+        self.abby.date_of_birth = date(date.today().year - 10, 1, 1)
+        self.abby.save()
+        self.assertContains(self.client.post(self.url, {'email': 'abby@example.com', 'confirm': '1'}), 'needs to be 13 or over')
+        self.assertTrue(AccountPerson.objects.exists())
+        self.abby_member.refresh_from_db()
+        self.assertEqual(self.abby_member.account_person, self.abby)
+
+    def test_only_the_parent_can_move_them(self):
+        other = Client()
+        other.force_login(User.objects.create_user('someone@example.com', email='someone@example.com'))
+        self.assertEqual(other.post(self.url, {'email': 'abby@example.com', 'confirm': '1'}).status_code, 404)
+
+    @staticmethod
+    def account_cls():
+        from network.models import MemberAccount
+        return MemberAccount

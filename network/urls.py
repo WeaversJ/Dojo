@@ -7,6 +7,7 @@ urlpatterns = [
     path('account/details/', views.DetailsView.as_view(), name='network_details'),
     path('account/details/add/', views.PersonDetailsView.as_view(), name='network_person_add'),
     path('account/details/people/<int:pk>/', views.PersonDetailsView.as_view(), name='network_person'),
+    path('account/details/people/<int:pk>/own-account/', views.SpinOffView.as_view(), name='network_person_spin_off'),
     path('account/progression/', views.ProgressionView.as_view(), name='network_progression'),
     path('account/memberships/<int:pk>/leave/', views.LeaveClubView.as_view(), name='network_leave'),
     path('account/signup/', views.SignUpView.as_view(), name='network_signup'),
