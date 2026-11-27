@@ -251,6 +251,9 @@ class SpinOffTests(HouseholdTestBase):
         page = self.client.get(self.url).content.decode()
         self.assertIn('Cardiff Judo', page)
         self.assertIn('Newport BJJ', page)
+        # A last warning before it goes ahead, once the email and tick box are filled in.
+        self.assertIn('data-confirm="Create Abby\'s own account? This can\'t be undone.', page)
+        self.assertIn('data-confirm-button="Yes, create Abby\'s account"', page)
 
     def test_moving_them_takes_memberships_applications_and_favourites_and_keeps_the_family(self):
         from django.core import mail

@@ -39,7 +39,9 @@
     </section>
 </div>
 
-<form method="post" class="card mt-4">
+<form method="post" class="card mt-4" id="spinOffForm"
+      data-confirm="Create {{ person.first_name }}'s own account? This can't be undone. {{ person.first_name }}{% if moving.clubs %}, with everything at {% for c in moving.clubs %}{% if not forloop.first %}{% if forloop.last %} and {% else %}, {% endif %}{% endif %}{{ c.name }}{% endfor %},{% endif %} will move off your account for good. You'll stay their parent or guardian at their clubs."
+      data-confirm-button="Yes, create {{ person.first_name }}'s account" data-confirm-tone="danger">
     {% csrf_token %}
     <div class="card-body">
         {% if age is not None and age < min_age %}
