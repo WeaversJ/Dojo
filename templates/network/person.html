@@ -12,6 +12,13 @@
     {% csrf_token %}
     {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
     <datalist id="pronoun-options">{% for p in pronoun_suggestions %}<option value="{{ p }}">{% endfor %}</datalist>
+    <div class="card mb-4"><div class="card-body">
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" name="own_contact" value="1" id="p-own" {% if own_contact %}checked{% endif %}>
+            <label class="form-check-label fw-semibold" for="p-own">Give them their own address, phone and emergency contacts</label>
+        </div>
+        <p class="p-caption mt-2 mb-0" id="p-shared-note"{% if own_contact %} hidden{% endif %}>Otherwise clubs get yours from <a href="{% url 'network_details' %}">your details</a>: {% if account.address_line1 or account.postcode %}{{ account.address_line1 }}{% if account.postcode %}, {{ account.postcode }}{% endif %}{% else %}no address yet{% endif %}{% if account.phone %} · {{ account.phone }}{% endif %}{% if account.emergency_contact_name %} · emergency contact {{ account.emergency_contact_name }}{% endif %}. You're their parent or guardian.</p>
+    </div></div>
     <div class="portal-grid p-dash">
         <section class="p-group">
             <div class="p-section"><h2>Name</h2></div>
@@ -39,16 +46,6 @@
             </div></div>
         </section>
         {% endfor %}
-        <section class="p-group">
-            <div class="p-section"><h2>Contact details</h2></div>
-            <div class="card"><div class="card-body">
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" name="own_contact" value="1" id="p-own" {% if own_contact %}checked{% endif %}>
-                    <label class="form-check-label" for="p-own">Give them their own address, phone and emergency contacts</label>
-                </div>
-                <p class="p-caption mt-2 mb-0" id="p-shared-note"{% if own_contact %} hidden{% endif %}>Clubs get yours from <a href="{% url 'network_details' %}">your details</a>: {% if account.address_line1 or account.postcode %}{{ account.address_line1 }}{% if account.postcode %}, {{ account.postcode }}{% endif %}{% else %}no address yet{% endif %}{% if account.phone %} · {{ account.phone }}{% endif %}{% if account.emergency_contact_name %} · emergency contact {{ account.emergency_contact_name }}{% endif %}. You're their parent or guardian.</p>
-            </div></div>
-        </section>
         {% for group in groups.contact %}
         <section class="p-group" data-own-contact{% if not own_contact %} hidden{% endif %}>
             <div class="p-section"><h2>{{ group.title }}</h2></div>
