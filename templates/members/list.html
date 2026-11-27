@@ -47,6 +47,12 @@
                    class="btn {% if show == 'inactive' %}btn-dark{% else %}btn-outline-secondary{% endif %}">Inactive</a>
                 <a href="?show=all{% if q %}&q={{ q }}{% endif %}"
                    class="btn {% if show == 'all' %}btn-dark{% else %}btn-outline-secondary{% endif %}">All</a>
+                {% if paused_count %}
+                <a href="?show=paused{% if q %}&q={{ q }}{% endif %}"
+                   class="btn {% if show == 'paused' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                    Paused <span class="badge bg-secondary-subtle text-secondary border ms-1">{{ paused_count }}</span>
+                </a>
+                {% endif %}
                 {% if leaving_count %}
                 <a href="?show=leaving{% if q %}&q={{ q }}{% endif %}"
                    class="btn {% if show == 'leaving' %}btn-dark{% else %}btn-outline-warning{% endif %}">

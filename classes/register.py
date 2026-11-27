@@ -41,9 +41,11 @@ def register_enrolments(assigned_class, session):
     ClassMember rows with `.is_booked` set. Sorted by name.
     """
     away = SessionAbsence.objects.filter(session=session).values_list('member_id', flat=True)
+    from members.pauses import paused_on
     enrolments = list(
         ClassMember.objects.filter(assigned_class=assigned_class, auto_enrol=True)
         .exclude(member_id__in=list(away))
+        .exclude(member_id__in=paused_on(session.date))   # taking a break: their place is kept
         .select_related('member').order_by('member__name')
     )
     for cm in enrolments:

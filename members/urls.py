@@ -10,6 +10,7 @@ urlpatterns = [
     path('<int:pk>/session-bundles/', views.MemberBundleAddView.as_view(), name='member_bundle_add'),
     path('<int:pk>/family/', views.MemberFamilyView.as_view(), name='member_family'),
     path('<int:pk>/archive/', views.MemberArchiveView.as_view(), name='member_archive'),
+    path('<int:pk>/pause/', views.MemberPauseView.as_view(), name='member_pause'),
     path('<int:pk>/leaving-requests/<int:request_pk>/resolve/', views.ResolveLeavingRequestView.as_view(), name='member_leaving_request_resolve'),
     path('<int:pk>/erase/', views.EraseMemberView.as_view(), name='member_erase'),
     path('<int:pk>/send-welcome/', views.SendWelcomeEmailView.as_view(), name='member_send_welcome'),

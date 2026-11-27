@@ -6,6 +6,7 @@
     {{ member.name }}
     {% if member.is_active %}
     <span class="badge bg-success-subtle text-success ms-2" style="font-size: 0.6rem; vertical-align: middle;">Active</span>
+    {% if pause_now %}<span class="badge bg-secondary-subtle text-secondary ms-1" style="font-size: 0.6rem; vertical-align: middle;">Paused</span>{% endif %}
     {% else %}
     <span class="badge bg-secondary-subtle text-secondary ms-2" style="font-size: 0.6rem; vertical-align: middle;">Inactive</span>
     {% endif %}
@@ -19,6 +20,11 @@
     <a href="{% url 'member_edit' org_slug=org.slug pk=member.pk %}" class="btn btn-dark btn-sm">
         <i class="bi bi-pencil me-1"></i> Edit
     </a>
+    {% if member.is_active and not pause and org_membership.role == 'org_admin' or member.is_active and not pause and user.is_superuser %}
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#pauseModal">
+        <i class="bi bi-pause-circle me-1"></i> Pause
+    </button>
+    {% endif %}
     {% if 'member_portal' in org.enabled_features %}
     <a href="{% url 'member_portal' token=member.token %}" target="_blank" class="btn btn-outline-secondary btn-sm"
        title="Open their member portal directly, without a magic-link email — handy for testing or support">
@@ -88,6 +94,54 @@
                         data-confirm="Archive {{ member.name }}?">Archive member</button>
             </form>
         </div>
+    </div>
+</div>
+{% endif %}
+
+{% if pause %}
+<div class="card border-0 shadow-sm mb-4" style="border-left: 4px solid #6c757d !important;">
+    <div class="card-body py-3 px-3 d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <div>
+            <p class="small fw-semibold mb-0">
+                <i class="bi bi-pause-circle me-1"></i>
+                {% if pause_now %}Paused until {{ pause.ends_on|date:"D j M Y" }}{% else %}Pause planned from {{ pause.starts_on|date:"D j M" }} to {{ pause.ends_on|date:"D j M Y" }}{% endif %}
+                <span class="text-muted fw-normal">· {% if pause.created_by %}set by {{ pause.created_by.get_full_name|default:pause.created_by.username }}{% else %}they paused from their portal{% endif %}</span>
+            </p>
+            <p class="small text-muted mb-0 mt-1">Keeps their place in their classes; not on registers, reminded or invoiced for their plan until it ends.{% if pause.reason %} <span class="fst-italic">"{{ pause.reason }}"</span>{% endif %}</p>
+        </div>
+        {% if org_membership.role == 'org_admin' or user.is_superuser %}
+        <form method="post" action="{% url 'member_pause' org_slug=org.slug pk=member.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="end">
+            <button type="submit" class="btn btn-sm btn-outline-secondary"
+                    data-confirm="{% if pause_now %}End {{ member.name }}'s pause now? They'll be back on their classes' registers from today, and invoiced as usual.{% else %}Call off {{ member.name }}'s planned pause?{% endif %}">{% if pause_now %}End pause{% else %}Call off pause{% endif %}</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% elif member.is_active %}
+<div class="modal fade" id="pauseModal" tabindex="-1" aria-labelledby="pauseModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" action="{% url 'member_pause' org_slug=org.slug pk=member.pk %}" class="modal-content">
+            {% csrf_token %}
+            <div class="modal-header"><h5 class="modal-title" id="pauseModalTitle">Pause {{ member.name }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+            <div class="modal-body">
+                <p class="small text-muted">They keep their place in their classes, but aren't on registers, sent reminders or invoiced for their plan while paused. Booking or enrolling on a class from their portal ends it early.</p>
+                <div class="row g-3">
+                    <div class="col-6"><label class="form-label small fw-semibold" for="staff-pause-start">From</label>
+                        <input type="date" name="starts_on" id="staff-pause-start" class="form-control form-control-sm" required min="{{ pause_today|date:'Y-m-d' }}" value="{{ pause_today|date:'Y-m-d' }}"></div>
+                    <div class="col-6"><label class="form-label small fw-semibold" for="staff-pause-end">Until (inclusive)</label>
+                        <input type="date" name="ends_on" id="staff-pause-end" class="form-control form-control-sm" required min="{{ pause_today|date:'Y-m-d' }}"></div>
+                    <div class="col-12"><label class="form-label small fw-semibold" for="staff-pause-reason">Reason <span class="text-muted fw-normal">(optional)</span></label>
+                        <input type="text" name="reason" id="staff-pause-reason" class="form-control form-control-sm" maxlength="500"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-sm btn-dark">Pause membership</button>
+            </div>
+        </form>
     </div>
 </div>
 {% endif %}

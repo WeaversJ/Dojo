@@ -9,6 +9,14 @@
     You can book or cancel up to {{ cutoff_hours }} hour{{ cutoff_hours|pluralize }} before a session starts.
 </p>
 
+{% if pause %}
+<div class="alert alert-info small py-2 d-flex flex-wrap align-items-center gap-2">
+    <i class="bi bi-pause-circle-fill"></i>
+    <span class="flex-grow-1">{% if pause_now %}Your membership is paused until {{ pause.ends_on|date:"l j F" }}. You keep your place in your classes; booking back on ends the pause.{% else %}You've a pause planned from {{ pause.starts_on|date:"j F" }} to {{ pause.ends_on|date:"j F" }}.{% endif %}</span>
+    <a href="{% url 'portal_membership' token=member.token %}" class="alert-link">Your membership</a>
+</div>
+{% endif %}
+
 {% if just_paid %}
 <div class="alert alert-success small py-2">Thanks, your payment is being confirmed. Your booking shows below as soon as the club's payment provider confirms it, which is usually within a few seconds. Refresh this page if it hasn't appeared.</div>
 {% endif %}
@@ -80,7 +88,15 @@
                 {% if e.cls.has_restrictions %}<div class="small text-muted"><i class="bi bi-person-check me-1"></i>{{ e.cls.restriction_text }}</div>{% endif %}
             </div>
             <div class="text-nowrap">
-                {% if e.enrolled and e.absent %}
+                {% if e.paused %}
+                <form method="post" action="{% url 'portal_booking_action' token=member.token %}" class="text-end"
+                      data-confirm="{{ pause_warning }}" data-confirm-button="Book back on and end my pause">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="end_pause">
+                    <span class="badge bg-secondary-subtle text-secondary d-block mb-1">Paused</span>
+                    <button type="submit" class="btn btn-sm btn-outline-dark">Book back on</button>
+                </form>
+                {% elif e.enrolled and e.absent %}
                 <span class="small text-danger">Not attending</span>
                 {% elif e.enrolled %}
                 <span class="badge bg-success-subtle text-success">Enrolled</span>
@@ -95,7 +111,8 @@
                 {% elif e.over_limit and not extra_payable %}
                 <span class="small text-muted" title="Your plan's session limit is reached for this period">Plan limit reached</span>
                 {% else %}
-                <form method="post" action="{% url 'portal_booking_action' token=member.token %}">
+                <form method="post" action="{% url 'portal_booking_action' token=member.token %}"{% if e.ends_pause %}
+                      data-confirm="{{ pause_warning }}" data-confirm-button="Book and end my pause"{% endif %}>
                     {% csrf_token %}
                     <input type="hidden" name="action" value="book">
                     <input type="hidden" name="session_id" value="{{ e.session.pk }}">
@@ -140,7 +157,8 @@
             {% elif card.limit_msg %}
             <p class="small text-muted mb-0">{{ card.limit_msg }}</p>
             {% else %}
-            <form method="post" action="{% url 'portal_booking_action' token=member.token %}">
+            <form method="post" action="{% url 'portal_booking_action' token=member.token %}"{% if pause_now %}
+                  data-confirm="{{ pause_warning }}" data-confirm-button="Enrol and end my pause"{% endif %}>
                 {% csrf_token %}
                 <input type="hidden" name="action" value="enrol">
                 <input type="hidden" name="class_id" value="{{ card.cls.pk }}">
@@ -213,14 +231,18 @@
                     <div class="small text-muted">
                         {{ row.session.date|date:"l j F Y" }}{% if row.time %} · {{ row.time }}{% endif %}
                         {% if row.kind == 'enrolled' %}· enrolled{% endif %}
+                        {% if row.paused %}· <span class="text-secondary">paused</span>{% endif %}
                         {% if row.absent %}· <span class="text-danger">not attending</span>{% endif %}
                         {% if row.pending %}· <span class="text-warning-emphasis">awaiting payment, held for 35 minutes</span>{% endif %}
                     </div>
                 </div>
-                {% if not row.can_change %}
+                {% if row.paused %}
+                <span class="small text-muted">Paused</span>
+                {% elif not row.can_change %}
                 <span class="small text-muted">Too close to change online</span>
                 {% else %}
-                <form method="post" action="{% url 'portal_booking_action' token=member.token %}">
+                <form method="post" action="{% url 'portal_booking_action' token=member.token %}"{% if row.absent and pause_now %}
+                      data-confirm="{{ pause_warning }}" data-confirm-button="Rejoin and end my pause"{% endif %}>
                     {% csrf_token %}
                     <input type="hidden" name="session_id" value="{{ row.session.pk }}">
                     {% if row.absent %}
