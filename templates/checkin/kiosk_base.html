@@ -1,0 +1,61 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <meta name="robots" content="noindex">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>Check in · {{ org.name }}</title>
+    <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
+    <link href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}" rel="stylesheet">
+    {% with theme=org.theme %}
+    <style>
+        :root { --k-brand: {{ theme.sidebar_color }}; --k-accent: {{ theme.accent_color }}; --k-accent-text: {{ theme.accent_text }}; }
+        html, body { height: 100%; }
+        body { background: #f1f5f9; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none;
+               -webkit-tap-highlight-color: transparent; display: flex; flex-direction: column; }
+        .k-top { background: var(--k-brand); color: #fff; padding: 1rem 1.5rem; display: flex; align-items: center; gap: 1rem; }
+        .k-top img { height: 44px; width: auto; background: #fff; border-radius: 8px; padding: 3px; }
+        .k-club { font-weight: 700; font-size: 1.25rem; line-height: 1.1; }
+        .k-sub { opacity: .75; font-size: .9rem; }
+        .k-clock { margin-left: auto; font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .k-main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
+        .k-title { font-size: 2rem; font-weight: 800; margin: .25rem 0 1.25rem; color: #0f172a; }
+        .k-lead { font-size: 1.15rem; color: #475569; }
+        .k-tile { display: flex; align-items: center; gap: 1rem; width: 100%; padding: 1.25rem 1.5rem; border-radius: 18px; background: #fff; border: 0;
+                  box-shadow: 0 1px 3px rgba(15, 23, 42, .08); color: #0f172a; text-decoration: none; font-size: 1.35rem; font-weight: 700; text-align: left; }
+        .k-tile:active { transform: scale(.99); background: #f8fafc; }
+        .k-tile .k-tile-sub { display: block; font-size: 1rem; font-weight: 500; color: #64748b; }
+        .k-tile .bi { font-size: 1.75rem; color: var(--k-accent); }
+        .k-btn { background: var(--k-accent); color: var(--k-accent-text); border: 0; border-radius: 16px; padding: 1.1rem 1.75rem; font-size: 1.35rem; font-weight: 700; }
+        .k-btn:active { filter: brightness(.95); }
+        .k-btn-ghost { background: #fff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 16px; padding: 1rem 1.5rem; font-size: 1.15rem; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: .5rem; }
+        .k-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+        .k-person { padding: 1.4rem 1rem; border-radius: 16px; background: #fff; border: 2px solid transparent; box-shadow: 0 1px 3px rgba(15,23,42,.08);
+                    font-size: 1.3rem; font-weight: 700; color: #0f172a; text-decoration: none; text-align: center; }
+        .k-person.is-in { background: #ecfdf5; color: #047857; pointer-events: none; }
+        .k-person.is-in::after { content: ' ✓'; }
+        .k-search { font-size: 1.3rem; padding: .9rem 1.2rem; border-radius: 14px; }
+        .k-foot { text-align: center; color: #94a3b8; font-size: .85rem; padding: .75rem; }
+    </style>
+    {% endwith %}
+    {% block head %}{% endblock %}
+</head>
+<body>
+<header class="k-top">
+    {% if org.logo %}<img src="{{ org.logo.url }}" alt="">{% endif %}
+    <div><div class="k-club">{{ org.name }}</div><div class="k-sub">Check in</div></div>
+    <div class="k-clock" id="kClock" aria-hidden="true"></div>
+</header>
+<main class="k-main">{% block content %}{% endblock %}</main>
+<div class="k-foot">{{ kiosk.name }}</div>
+<script>
+(function () {
+    var clock = document.getElementById('kClock');
+    function tick() { clock.textContent = new Date().toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'}); }
+    tick(); setInterval(tick, 10000);
+})();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

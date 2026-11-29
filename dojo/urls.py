@@ -43,12 +43,14 @@ urlpatterns = [
     path('', include('network.urls')),   # Dojo network: /account/ and /clubs/
     path('org/<slug:org_slug>/', include('organisations.urls')),
     path('p/<str:token>/', include('members.portal_urls')),
+    path('kiosk/<str:token>/', include('checkin.kiosk_urls')),   # a club's self check-in screen
     path('portal-login/<slug:org_slug>/', include('members.portal_login_urls')),
     path('stripe/', include('billing.stripe_urls')),
     path('pay/', include('billing.pay_urls')),
     path('join/<slug:org_slug>/', include('members.signup_urls')),
     path('api/join/<slug:org_slug>/', include('members.signup_api_urls')),
     path('org/<slug:org_slug>/', include('documents.urls')),
+    path('org/<slug:org_slug>/', include('checkin.urls')),
 ]
 
 # Uploaded files that are public by design are served straight from MEDIA_URL:

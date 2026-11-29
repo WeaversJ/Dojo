@@ -1,0 +1,139 @@
+{% extends 'checkin/kiosk_base.html' %}
+{% load static %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-3">
+    <div>
+        <h1 class="k-title mb-1">Welcome! Check in for training</h1>
+        <p class="k-lead mb-4">Scan the QR code from your member portal, or tap your class then your name.</p>
+    </div>
+</div>
+
+<button type="button" class="k-tile mb-4" id="scanButton">
+    <i class="bi bi-qr-code-scan"></i>
+    <span>Scan my QR code<span class="k-tile-sub">Open "Check in" in your member portal and hold it up to the camera</span></span>
+</button>
+
+{% if sessions %}
+<h2 class="h5 text-secondary mb-3">Classes open for check-in</h2>
+<div class="d-grid gap-3">
+    {% for s in sessions %}
+    <a class="k-tile" href="{% url 'kiosk_class' token=kiosk.token session_pk=s.session.pk %}">
+        <i class="bi bi-people-fill"></i>
+        <span class="flex-grow-1">{{ s.label }}<span class="k-tile-sub">{{ s.count }} on the register</span></span>
+        <i class="bi bi-chevron-right text-secondary"></i>
+    </a>
+    {% endfor %}
+</div>
+{% else %}
+<div class="k-tile" style="pointer-events:none;"><i class="bi bi-clock"></i>
+    <span>No classes are open for check-in right now<span class="k-tile-sub">Check-in opens shortly before each class starts.</span></span></div>
+{% endif %}
+
+{# Camera scanning #}
+<div class="modal fade" id="scanModal" tabindex="-1" aria-label="Scan your QR code">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0" style="border-radius:22px;overflow:hidden;">
+            <div class="position-relative bg-black" id="scanStage">
+                <video id="scanVideo" playsinline muted style="width:100%;max-height:60vh;object-fit:cover;display:block;"></video>
+                <div class="position-absolute top-50 start-50 translate-middle" style="width:55%;aspect-ratio:1;border:4px solid rgba(255,255,255,.85);border-radius:24px;box-shadow:0 0 0 2000px rgba(0,0,0,.35);"></div>
+            </div>
+            <div class="p-4 text-center" id="scanPanel">
+                <p class="k-lead mb-3" id="scanText">Hold your QR code up to the camera.</p>
+                <div id="scanChoices" class="d-grid gap-2 mb-3"></div>
+                <button type="button" class="k-btn-ghost" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+<form id="scanForm" hidden>{% csrf_token %}</form>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+<script src="{% static 'vendor/jsqr/jsQR.js' %}" defer></script>
+<script>
+(function () {
+    var SCAN_URL = '{% url "kiosk_scan" token=kiosk.token %}';
+    var modalEl = document.getElementById('scanModal'), modal = new bootstrap.Modal(modalEl);
+    var video = document.getElementById('scanVideo'), text = document.getElementById('scanText'),
+        choices = document.getElementById('scanChoices'), stage = document.getElementById('scanStage');
+    var csrf = document.querySelector('#scanForm [name=csrfmiddlewaretoken]').value;
+    var stream = null, busy = false, running = false, detector = null, canvas = document.createElement('canvas');
+    var ctx = canvas.getContext('2d', {willReadFrequently: true}), lastCode = '', resetTimer = null;
+
+    function say(message, tone) {
+        text.textContent = message;
+        text.className = 'mb-3 ' + (tone === 'ok' ? 'fs-3 fw-bold text-success' : tone === 'bad' ? 'fs-4 fw-bold text-danger' : 'k-lead');
+    }
+    function stop() {
+        running = false;
+        if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    }
+    function start() {
+        say('Hold your QR code up to the camera.'); choices.innerHTML = ''; stage.hidden = false; busy = false; lastCode = '';
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            say('This device can\'t use its camera here. Tap your class and name instead.', 'bad'); stage.hidden = true; return;
+        }
+        if ('BarcodeDetector' in window) {
+            try { detector = new BarcodeDetector({formats: ['qr_code']}); } catch (e) { detector = null; }
+        }
+        navigator.mediaDevices.getUserMedia({video: {facingMode: 'user'}, audio: false}).then(function (s) {
+            stream = s; video.srcObject = s; video.play(); running = true; requestAnimationFrame(scan);
+        }).catch(function () {
+            say('The camera isn\'t available. Allow camera access for this page, or tap your class and name instead.', 'bad');
+            stage.hidden = true;
+        });
+    }
+    function read() {
+        if (detector) {
+            return detector.detect(video).then(function (codes) { return codes.length ? codes[0].rawValue : null; });
+        }
+        if (!window.jsQR || !video.videoWidth) return Promise.resolve(null);
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        var image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        var found = window.jsQR(image.data, image.width, image.height, {inversionAttempts: 'dontInvert'});
+        return Promise.resolve(found ? found.data : null);
+    }
+    function scan() {
+        if (!running) return;
+        if (busy || video.readyState < 2) { requestAnimationFrame(scan); return; }
+        read().then(function (code) {
+            if (code && code !== lastCode) { lastCode = code; send(code); }
+            setTimeout(function () { requestAnimationFrame(scan); }, 120);
+        }).catch(function () { setTimeout(function () { requestAnimationFrame(scan); }, 250); });
+    }
+    function send(code, session) {
+        busy = true; say('Checking…');
+        var body = new URLSearchParams({code: code});
+        if (session) body.append('session', session);
+        fetch(SCAN_URL, {method: 'POST', body: body, headers: {'X-CSRFToken': csrf}, credentials: 'same-origin'})
+            .then(function (r) { return r.json(); })
+            .then(function (result) { show(result, code); })
+            .catch(function () { say('Something went wrong. Try again.', 'bad'); busy = false; lastCode = ''; });
+    }
+    function show(result, code) {
+        choices.innerHTML = '';
+        if (result.outcome === 'choose') {
+            say(result.message);
+            result.sessions.forEach(function (s) {
+                var b = document.createElement('button'); b.type = 'button'; b.className = 'k-btn'; b.textContent = s.label;
+                b.addEventListener('click', function () { send(code, s.id); });
+                choices.appendChild(b);
+            });
+            return;
+        }
+        say(result.message, result.ok ? 'ok' : 'bad');
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(function () {
+            if (result.ok) { modal.hide(); } else { say('Hold your QR code up to the camera.'); busy = false; lastCode = ''; }
+        }, result.ok ? 3500 : 4500);
+    }
+    document.getElementById('scanButton').addEventListener('click', function () { modal.show(); });
+    modalEl.addEventListener('shown.bs.modal', start);
+    modalEl.addEventListener('hidden.bs.modal', function () { stop(); clearTimeout(resetTimer); });
+    // Keep the classes list current.
+    setInterval(function () { if (!running) location.reload(); }, 60000);
+})();
+</script>
+{% endblock %}

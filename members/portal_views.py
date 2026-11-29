@@ -24,6 +24,43 @@ def _portal_member(token, *features):
     return member
 
 
+class PortalCheckInView(View):
+    """
+    Check in: the member's QR code for the club's kiosk (fresh, and good for 10 minutes), and their
+    4-digit check-in PIN for checking in by name instead.
+    """
+    def get(self, request, token):
+        from checkin import rules
+        member = _portal_member(token, 'self_check_in')
+        if request.GET.get('code') == '1':
+            # The page fetches a new code every few minutes, so it stays current while left open.
+            return HttpResponse(rules.qr_svg(member))
+        return render(request, 'portal/check_in.html', {
+            'active': 'overview', 'member': member, 'org': member.organisation,
+            'qr_svg': rules.qr_svg(member), 'has_pin': bool(member.check_in_pin),
+            'refresh_seconds': rules.QR_MAX_AGE // 2,
+        })
+
+    def post(self, request, token):
+        from checkin import rules
+        member = _portal_member(token, 'self_check_in')
+        if request.POST.get('action') == 'clear':
+            rules.set_pin(member, '')
+            messages.success(request, 'Your check-in PIN is removed. You can still check in with your QR code.')
+            return redirect('portal_check_in', token=token)
+        pin, again = request.POST.get('pin', '').strip(), request.POST.get('pin_again', '').strip()
+        if not rules.valid_pin(pin):
+            messages.error(request, 'Your PIN needs to be 4 digits.')
+        elif pin != again:
+            messages.error(request, 'Those PINs didn\'t match. Type the same 4 digits twice.')
+        elif pin in ('0000', '1234', '1111', '4321'):
+            messages.error(request, 'Choose a PIN that\'s harder to guess.')
+        else:
+            rules.set_pin(member, pin)
+            messages.success(request, 'Your check-in PIN is set. Use it at the club\'s kiosk with your name.')
+        return redirect('portal_check_in', token=token)
+
+
 def _document_categories():
     from documents.models import Document
     return Document.Category.choices

@@ -3,6 +3,8 @@ from datetime import date, timedelta
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.dateparse import parse_datetime
+from django.utils import timezone
 from django.views import View
 from django.views.generic import DetailView, ListView
 
@@ -530,6 +532,10 @@ class AttendanceRegisterView(ClassCoachMixin, View):
     def _render(self, request, session, enrolled, present_ids, coaches, present_coach_ids, notes,
                 coaches_on_holiday=None, leader_id=None, helpers=None, present_helper_ids=None):
         coaches = attach_staff_contacts(self.org, coaches)
+        checked_in = {a.member_id: a for a in Attendance.objects.filter(session=session, present=True)
+                      .exclude(checked_in_at=None)}
+        for cm in enrolled:
+            cm.check_in = checked_in.get(cm.member.pk)
         if leader_id is None:
             # The session's own leader, or the class's usual one as a suggestion.
             leader_id = session.leader_id or self.assigned_class.default_leader_id
@@ -550,6 +556,9 @@ class AttendanceRegisterView(ClassCoachMixin, View):
             'leader_id': leader_id,
             'helpers': self._helpers() if helpers is None else helpers,
             'present_helper_ids': present_helper_ids or set(),
+            # When this register was opened, so saving it later doesn't undo anyone who checks
+            # themselves in meanwhile (rows carry `.check_in` for those who did: checkin/rules.py).
+            'opened_at': timezone.now().isoformat(),
         })
 
     def get(self, request, org_slug, pk, session_pk):
@@ -599,6 +608,11 @@ class AttendanceRegisterView(ClassCoachMixin, View):
         if leader_id is not None and not coaches.filter(user_id=leader_id).exists():
             leader_id = None
 
+        # Members who checked themselves in after this register was opened stay present.
+        opened_at = parse_datetime(request.POST.get('opened_at', '') or '')
+        if opened_at is not None:
+            present_ids |= set(Attendance.objects.filter(session=session, present=True, checked_in_at__gt=opened_at)
+                               .values_list('member_id', flat=True))
         for cm in enrolled:
             Attendance.objects.update_or_create(
                 session=session,

@@ -1,0 +1,70 @@
+<form method="post" action="{% url 'check_in_settings' org_slug=org.slug %}">
+    {% csrf_token %}
+    <h6 class="mb-1">When check-in opens</h6>
+    <p class="form-text mt-0">Members can check in to a class they're on the register for (enrolled or booked) from this long before it starts until it ends. Anyone else is asked to see a coach, so check-in never books anyone in.</p>
+    <select name="check_in_opens" class="form-select form-select-sm mb-4" style="max-width:240px;" aria-label="When check-in opens">
+        {% for minutes in check_in_opens_choices %}
+        <option value="{{ minutes }}"{% if minutes == check_in_opens %} selected{% endif %}>{{ minutes }} minutes before a class</option>
+        {% endfor %}
+    </select>
+
+    <h6 class="mb-1">Ask them to see a coach first when…</h6>
+    <p class="form-text mt-0">The kiosk is a shared screen, so it names a document to sign but never mentions money.</p>
+    {% if 'documents' in org.enabled_features %}
+    <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" role="switch" name="check_in_block_unsigned" value="1" id="ci-unsigned"{% if check_in_block_unsigned %} checked{% endif %}>
+        <label class="form-check-label small" for="ci-unsigned">They haven't signed a required document</label>
+    </div>
+    {% endif %}
+    {% if 'billing' in org.enabled_features %}
+    <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" role="switch" name="check_in_block_overdue" value="1" id="ci-overdue"{% if check_in_block_overdue %} checked{% endif %}>
+        <label class="form-check-label small" for="ci-overdue">They have an overdue invoice</label>
+    </div>
+    {% endif %}
+    <button type="submit" class="btn btn-dark btn-sm mt-3">Save check-in settings</button>
+</form>
+
+<hr class="my-4">
+<h6 class="mb-1">Kiosks</h6>
+<p class="form-text mt-0">Open a kiosk's link on a tablet by your door and leave it there. It doesn't need anyone signed in and can only check members in: it shows the classes open now, then members tap their name and type their PIN, or scan the QR code from their member portal with the tablet's front camera. Remove a kiosk to stop its link working.</p>
+{% if not check_in_secure %}
+<div class="alert alert-warning small py-2"><i class="bi bi-camera-video-off me-1"></i> Tablets only let a page use the camera over a secure (https) link, so QR scanning needs Dojo served over https. PINs work either way.</div>
+{% endif %}
+{% if kiosks %}
+<div class="list-group mb-3">
+    {% for kiosk in kiosks %}
+    <div class="list-group-item d-flex flex-wrap align-items-center gap-2 py-3">
+        <div class="flex-grow-1" style="min-width:0;">
+            <div class="fw-semibold small">{{ kiosk.name }}</div>
+            <div class="text-muted small text-truncate"><span class="font-monospace">{{ kiosk.url }}</span></div>
+            <div class="text-muted small">{% if kiosk.last_used_at %}Last used {{ kiosk.last_used_at|timesince }} ago{% else %}Not used yet{% endif %}</div>
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-copy="{{ kiosk.url }}"><i class="bi bi-clipboard me-1"></i>Copy link</button>
+        <a class="btn btn-outline-secondary btn-sm" href="{{ kiosk.url }}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-1"></i>Open</a>
+        <form method="post" action="{% url 'kiosk_remove' org_slug=org.slug pk=kiosk.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-danger btn-sm" data-confirm="Remove {{ kiosk.name }}? Its link stops working straight away.">Remove</button>
+        </form>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+<form method="post" action="{% url 'kiosk_add' org_slug=org.slug %}" class="d-flex flex-wrap gap-2" style="max-width:460px;">
+    {% csrf_token %}
+    <input type="text" name="name" class="form-control form-control-sm" style="flex:1;min-width:180px;" maxlength="80" placeholder="e.g. Front desk tablet" aria-label="Kiosk name" required>
+    <button type="submit" class="btn btn-outline-dark btn-sm"><i class="bi bi-plus-lg me-1"></i>Add a kiosk</button>
+</form>
+
+<hr class="my-4">
+<h6 class="mb-1">PINs and QR codes</h6>
+<p class="form-text mt-0 mb-0">{{ check_in_with_pin }} of {{ check_in_members }} active member{{ check_in_members|pluralize }} {% if check_in_with_pin == 1 %}has{% else %}have{% endif %} a check-in PIN. Members set their own PIN, and find their QR code, under <strong>Check in</strong> in their member portal. You can set a PIN for someone (such as a young child) from their member page.</p>
+<script>
+document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+        navigator.clipboard && navigator.clipboard.writeText(b.dataset.copy).then(function () {
+            b.innerHTML = '<i class="bi bi-check2 me-1"></i>Copied';
+        });
+    });
+});
+</script>
