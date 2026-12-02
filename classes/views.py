@@ -484,6 +484,16 @@ class GenerateSessionsView(ClassCapabilityMixin, View):
 
 
 class AttendanceRegisterView(ClassCoachMixin, View):
+    def _waitlist(self, session):
+        """Who's waiting for a place on this full session, in order, and anyone offered one now."""
+        from django.utils import timezone
+        from .models import SessionWaitlistEntry
+        entries = list(SessionWaitlistEntry.objects.filter(
+            session=session, status__in=[SessionWaitlistEntry.Status.WAITING, SessionWaitlistEntry.Status.OFFERED])
+            .select_related('member'))
+        now = timezone.now()
+        return [e for e in entries if e.status == 'waiting' or e.offer_expires_at > now]
+
     def _get_session(self, session_pk):
         return get_object_or_404(
             Session.objects.select_related('leader'), pk=session_pk, assigned_class=self.assigned_class,
@@ -550,6 +560,7 @@ class AttendanceRegisterView(ClassCoachMixin, View):
             'leader_id': leader_id,
             'helpers': self._helpers() if helpers is None else helpers,
             'present_helper_ids': present_helper_ids or set(),
+            'session_waitlist': self._waitlist(session),
         })
 
     def get(self, request, org_slug, pk, session_pk):
