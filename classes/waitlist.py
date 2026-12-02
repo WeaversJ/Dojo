@@ -7,13 +7,15 @@ place frees up it's offered to the first in line, held for them for the club's c
 - **Offers.** Made whenever a place frees up on a session with people waiting: someone cancels or
   skips, a payment hold lapses, someone leaves the class, or the club raises its capacity. The place
   is held (it counts as taken) until the offer expires: the club's offer time after it's made, but
-  never past when booking closes. The member is emailed, with a link to their bookings.
+  never past when booking closes. Overnight (9pm to 8am, the club's local time) the clock doesn't
+  start until 8am, so nobody misses a place while asleep. The member is emailed straight away, with
+  a link to their bookings.
 - **Answering.** Accepting books them under the usual rules (their plan, bundle or paying for the
   session); declining, or letting it expire, passes the place to the next in line.
 - **The job** (every few minutes) expires offers and makes any that frees places call for, which
   also catches places freed by staff. Member actions offer straight away too.
 """
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -24,6 +26,8 @@ from .models import ClassMember, Session, SessionBooking, SessionWaitlistEntry
 
 OFFER_MINUTES_CHOICES = (30, 60, 120, 240, 720, 1440)
 DEFAULT_OFFER_MINUTES = 120
+# Offers made overnight are held from 8am, not from when they're made.
+QUIET_FROM, QUIET_UNTIL = time(21, 0), time(8, 0)
 Status = SessionWaitlistEntry.Status
 
 
@@ -37,6 +41,24 @@ def offer_text(minutes):
         return f'{minutes} minutes'
     hours = minutes // 60
     return f'{hours} hour{"s" if hours != 1 else ""}'
+
+
+def offer_starts(now):
+    """When an offer made at `now` starts counting down: now, or 8am if it's made overnight."""
+    local = timezone.localtime(now)
+    if local.time() >= QUIET_FROM:
+        day = local.date() + timedelta(days=1)
+    elif local.time() < QUIET_UNTIL:
+        day = local.date()
+    else:
+        return now
+    return timezone.make_aware(datetime.combine(day, QUIET_UNTIL))
+
+
+def offer_expiry(org, session, now):
+    """The club's hold time from when the offer starts counting, but never past when booking closes."""
+    closes = booking.session_start(session) - timedelta(hours=org.booking_cutoff_hours)
+    return min(offer_starts(now) + timedelta(minutes=offer_minutes(org)), closes)
 
 
 def held_offers(session, excluding=None, now=None):
@@ -145,8 +167,7 @@ def offer_next(session, now=None):
     org = session.assigned_class.organisation
     if session.is_cancelled or booking.changes_closed(session, now) or not org.has_feature('waiting_lists'):
         return []
-    closes = booking.session_start(session) - timedelta(hours=org.booking_cutoff_hours)
-    expires = min(now + timedelta(minutes=offer_minutes(org)), closes)
+    expires = offer_expiry(org, session, now)
     offered = []
     with transaction.atomic():
         places = free_places(session, now)

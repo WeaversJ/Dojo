@@ -66,7 +66,8 @@ class OfferTests(WaitlistTestBase):
         booking.cancel_session_booking(self.other, self.session)
         alice = self.entry()
         self.assertEqual(alice.status, Status.OFFERED)
-        self.assertAlmostEqual(alice.offer_expires_at, timezone.now() + timedelta(minutes=120), delta=timedelta(seconds=30))
+        self.assertAlmostEqual(alice.offer_expires_at, waitlist.offer_expiry(self.org, self.session, timezone.now()),
+                               delta=timedelta(seconds=30))   # two hours, or from 8am overnight
         offer = [m for m in mail.outbox if m.to == ['alice@example.com']][-1]
         self.assertIn('A place is free: Juniors', offer.subject)
         self.assertIn(self.portal('portal_bookings'), offer.body)
@@ -89,7 +90,7 @@ class OfferTests(WaitlistTestBase):
 
     def test_an_expired_offer_passes_on_when_the_job_runs(self):
         booking.cancel_session_booking(self.other, self.session)
-        later = timezone.now() + timedelta(minutes=121)
+        later = self.entry().offer_expires_at + timedelta(minutes=1)
         waitlist.run(later)
         self.assertEqual((self.entry().status, self.entry(self.carol).status), (Status.EXPIRED, Status.OFFERED))
         self.assertIn('offer_waiting_list_places', [name for name, _, _ in JOBS])
@@ -137,6 +138,43 @@ class OfferTests(WaitlistTestBase):
         self.assertLess(page.index('Alice Able'), page.rindex('Carol Cole'))
 
 
+class OvernightTests(WaitlistTestBase):
+    def at(self, day_offset, hours, minutes=0):
+        from datetime import datetime, time
+        day = timezone.localdate() + timedelta(days=day_offset)
+        return timezone.make_aware(datetime.combine(day, time(hours, minutes)))
+
+    def test_offers_made_overnight_are_held_from_8am(self):
+        self.session.date = timezone.localdate() + timedelta(days=7)
+        cases = (
+            (self.at(0, 20, 59), self.at(0, 22, 59)),   # before 9pm: two hours from now
+            (self.at(0, 21, 0), self.at(1, 10, 0)),     # from 9pm: 8am tomorrow, plus two hours
+            (self.at(0, 23, 47), self.at(1, 10, 0)),
+            (self.at(1, 2, 30), self.at(1, 10, 0)),     # after midnight: 8am that morning
+            (self.at(1, 8, 0), self.at(1, 10, 0)),      # 8am onwards: from now
+        )
+        for now, expires in cases:
+            with self.subTest(now=now):
+                self.assertEqual(waitlist.offer_expiry(self.org, self.session, now), expires)
+
+    def test_still_never_past_when_booking_closes(self):
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        Session.objects.filter(pk=self.session.pk).update(date=tomorrow)
+        self.juniors.schedule = [{'day': tomorrow.weekday(), 'time': '09:00'}]
+        self.juniors.save(update_fields=['schedule'])
+        self.session.refresh_from_db()
+        self.org.settings = {**(self.org.settings or {}), 'booking_cutoff_hours': 2}
+        self.org.save(update_fields=['settings'])
+        self.assertEqual(waitlist.offer_expiry(self.org, self.session, self.at(0, 22, 0)), self.at(1, 7, 0))
+
+    def test_offers_made_overnight_still_email_straight_away(self):
+        waitlist.join(self.member, self.session)
+        SessionBooking.objects.filter(member=self.other).delete()
+        waitlist.offer_next(self.session, now=self.at(0, 23, 0))
+        self.assertEqual(self.entry().offer_expires_at, self.at(1, 10, 0))
+        self.assertIn('10:00 on', [m for m in mail.outbox if m.to == ['alice@example.com']][-1].body)
+
+
 class SettingsTests(WaitlistTestBase):
     def test_the_club_sets_how_long_a_place_is_held(self):
         self.client.force_login(self.admin)
@@ -146,4 +184,5 @@ class SettingsTests(WaitlistTestBase):
         self.assertEqual(waitlist.offer_minutes(self.org), 30)
         waitlist.join(self.member, self.session)
         booking.cancel_session_booking(self.other, self.session)
-        self.assertAlmostEqual(self.entry().offer_expires_at, timezone.now() + timedelta(minutes=30), delta=timedelta(seconds=30))
+        expected = waitlist.offer_starts(timezone.now()) + timedelta(minutes=30)
+        self.assertAlmostEqual(self.entry().offer_expires_at, expected, delta=timedelta(seconds=30))
