@@ -1,6 +1,19 @@
 {% extends 'network/base.html' %}
 {% load branding %}
-{% block title %}{{ org.name }} · Dojo{% endblock %}
+{% block title %}{{ seo.title }}{% endblock %}
+{% block robots %}{% if seo.listed %}index, follow, max-image-preview:large{% else %}noindex{% endif %}{% endblock %}
+{% block meta %}
+    <meta name="description" content="{{ seo.description }}">
+    <link rel="canonical" href="{{ seo.url }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Dojo">
+    <meta property="og:title" content="{{ org.name }}">
+    <meta property="og:description" content="{{ seo.description }}">
+    <meta property="og:url" content="{{ seo.url }}">
+    {% if seo.image %}<meta property="og:image" content="{{ seo.image }}">{% endif %}
+    <meta name="twitter:card" content="summary">
+    <script type="application/ld+json">{{ seo.structured_data|safe }}</script>
+{% endblock %}
 {% block page_title %}{{ org.name }}{% endblock %}
 {% block bar_title %}{{ org.name }}{% endblock %}
 {% block page_subtitle %}<p class="p-subtitle">{{ org.discipline_labels|join:" · " }}{% if review_summary.count %} · <a href="#reviews" class="text-reset"><i class="bi bi-star-fill text-warning"></i> {{ review_summary.average }} ({{ review_summary.count }} review{{ review_summary.count|pluralize }})</a>{% endif %}</p>{% endblock %}

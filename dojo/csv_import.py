@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.views import View
 
@@ -72,6 +72,18 @@ def parse_money(raw, label='amount', allow_zero=False):
     return value
 
 
+def template_response(name, headers):
+    """
+    A CSV with just the header row, for "Download template". Starts with a UTF-8 byte order mark so
+    Excel opens it as UTF-8 (the importers read files with or without one).
+    """
+    out = io.StringIO()
+    csv.writer(out, lineterminator='\r\n').writerow(headers)
+    response = HttpResponse('\ufeff' + out.getvalue(), content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="dojo-{name}-template.csv"'
+    return response
+
+
 def name_key(name):
     return ' '.join((name or '').split()).lower()
 
@@ -121,6 +133,9 @@ class Importer:
     def __init__(self, org, user):
         self.org = org
         self.user = user
+
+    def template_headers(self):
+        return [name for name, _, _ in self.columns]
 
     def required_columns(self):
         return [name for name, required, _ in self.columns if required]
@@ -205,6 +220,7 @@ def importer_classes():
 
 class ImportView(OrgMixin, View):
     """The import page for one kind of import (`kind` in the URL), or the list of them."""
+    template = False  # True: download the kind's blank CSV template instead
 
     def importer_class(self, kind):
         importer_class = importer_classes().get(kind)
@@ -229,10 +245,13 @@ class ImportView(OrgMixin, View):
             return render(request, 'org/import_list.html', {
                 'org': self.org, 'org_membership': self.org_membership, 'importers': available,
             })
-        return self.render_page(request, self.importer_class(kind)(self.org, request.user))
+        importer = self.importer_class(kind)(self.org, request.user)
+        if self.template:
+            return template_response(importer.key, importer.template_headers())
+        return self.render_page(request, importer)
 
     def post(self, request, org_slug, kind=None):
-        if kind is None:
+        if kind is None or self.template:
             raise Http404
         importer = self.importer_class(kind)(self.org, request.user)
         upload = request.FILES.get('csv_file')

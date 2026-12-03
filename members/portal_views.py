@@ -442,6 +442,25 @@ class PortalBookingView(View):
             Session.objects.filter(assigned_class__in=bookable, is_cancelled=False, date__gte=today, date__lte=horizon)
             .select_related('assigned_class__organisation').order_by('date')
         )
+        # Waiting lists for full sessions (classes/waitlist.py): where they are in line, and places offered.
+        from classes import waitlist
+        from classes.models import SessionWaitlistEntry
+        now = timezone.now()
+        waiting = {}
+        offers = []
+        for entry in (SessionWaitlistEntry.objects.filter(
+                member=member, session__date__gte=today,
+                status__in=[SessionWaitlistEntry.Status.WAITING, SessionWaitlistEntry.Status.OFFERED])
+                .select_related('session__assigned_class__organisation')):
+            if entry.status == SessionWaitlistEntry.Status.OFFERED:
+                if entry.offer_expires_at > now:
+                    entry.time = booking.session_time_text(entry.session)
+                    offers.append(entry)
+                    waiting[entry.session_id] = entry
+            else:
+                entry.place = waitlist.position(entry)
+                waiting[entry.session_id] = entry
+        offers.sort(key=lambda e: e.offer_expires_at)
         by_date = {}
         for s in upcoming:
             if booking.changes_closed(s):
@@ -450,6 +469,7 @@ class PortalBookingView(View):
                 'session': s, 'cls': s.assigned_class, 'time': booking.session_time_text(s),
                 'enrolled': s.assigned_class_id in auto_ids, 'absent': s.pk in absent_ids, 'booked': s.pk in booked_ids,
                 'pending': s.pk in pending_ids, 'full': booking.session_is_full(s),
+                'wait': waiting.get(s.pk),
                 # A bundle: nothing left that can be used on that date. Otherwise the plan's session limit.
                 'over_limit': (not any(b.usable_on(s.date) for b in wallet_bundles)) if on_bundle else not quota.can_add(s),
             })
@@ -497,6 +517,7 @@ class PortalBookingView(View):
             'org': org,
             'cards': cards,
             'days': days,
+            'offers': offers, 'waitlists_on': org.has_feature('waiting_lists'),
             'calendar_days': calendar_days,
             'calendar_status': calendar_status,
             'days_ahead': self.DAYS_AHEAD,
@@ -586,12 +607,32 @@ class PortalBookingActionView(View):
                 promos.redeem(member, discount)
                 messages.success(request, f'Code {discount.code} applied: {discount.offer_text()}. '
                                           f'{member.name} is on the {policy.name} plan.')
-            elif action in ('book', 'cancel_booking', 'skip_session', 'rejoin_session'):
+            elif action in ('book', 'cancel_booking', 'skip_session', 'rejoin_session',
+                            'join_waitlist', 'leave_waitlist', 'accept_offer', 'decline_offer'):
                 session = get_object_or_404(
                     Session.objects.select_related('assigned_class__organisation'),
                     pk=request.POST.get('session_id'), assigned_class__organisation=org,
                 )
-                if action == 'book':
+                from classes import waitlist
+                if action == 'join_waitlist':
+                    entry = waitlist.join(member, session)
+                    messages.success(request, f'You\'re on the waiting list for {session.assigned_class.name} on '
+                                              f'{session.date:%A} {session.date.day} {session.date:%B}: number '
+                                              f'{waitlist.position(entry)} in line. If a place comes free, we\'ll '
+                                              f'email you and hold it for {waitlist.offer_text(waitlist.offer_minutes(org))}.')
+                elif action == 'leave_waitlist':
+                    waitlist.leave(member, session)
+                    messages.success(request, 'You\'re off the waiting list for that session.')
+                elif action == 'decline_offer':
+                    waitlist.decline(member, session)
+                    messages.success(request, 'Thanks for letting us know. The place has gone to the next person waiting.')
+                elif action == 'accept_offer':
+                    made = waitlist.accept(member, session)
+                    if made.is_pending:
+                        back = request.build_absolute_uri(reverse('portal_bookings', kwargs={'token': token}))
+                        return redirect(booking.start_payment(made, back), permanent=False)
+                    messages.success(request, 'The place is yours: you\'re booked in. A confirmation email is on its way.')
+                elif action == 'book':
                     made = booking.book_session(member, session)
                     if made.is_pending:
                         # No plan: pay for the session first. It's confirmed when Stripe's webhook says it's paid.

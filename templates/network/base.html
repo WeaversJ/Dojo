@@ -4,6 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>{% block title %}Dojo{% endblock %}</title>
+    {# Only Find clubs and listed club pages are for search engines (network/seo.py). #}
+    <meta name="robots" content="{% block robots %}noindex{% endblock %}">
+    {% block meta %}{% endblock %}
     <meta name="theme-color" content="#1E3A5F">
     <script>
     // Dark mode is the member's own choice, kept in this browser (shared with club portals).
@@ -85,7 +88,7 @@
 <header class="p-hero">
     <div class="p-wrap {% block wrap_class %}{% endblock %}">
         <a class="p-brand text-reset text-decoration-none" href="{{ finder_url }}" aria-label="Dojo club finder">
-            <img src="{% static 'img/dojo-logo-white.svg' %}" alt="Dojo" class="n-wordmark">
+            <img src="{% static 'img/dojo-logo-white.svg' %}" alt="Dojo" class="n-wordmark" width="70" height="20">
         </a>
         <div class="p-title-row"><h1 class="p-title">{% block page_title %}{% endblock %}</h1></div>
         {% block page_subtitle %}{% endblock %}

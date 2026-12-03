@@ -37,6 +37,11 @@ def _send_occasional_emails():
     return send_due()
 
 
+def _offer_waiting_list_places():
+    from classes.waitlist import run
+    return run()
+
+
 def _warn_expiring_cards():
     from billing.autopay import warn_expiring_cards
     return warn_expiring_cards()
@@ -53,6 +58,8 @@ JOBS = (
     # Each email goes once (a record is claimed first), so running these hourly is safe.
     ('send_occasional_emails', 60 * 60, _send_occasional_emails),
     ('warn_expiring_cards', 60 * 60, _warn_expiring_cards),
+    # Expires lapsed waiting-list offers and offers freed places: safe to repeat.
+    ('offer_waiting_list_places', 5 * 60, _offer_waiting_list_places),
 )
 
 

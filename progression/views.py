@@ -391,8 +391,12 @@ class ImportProgressionView(OrgAdminMixin, View):
     Optional column:  notes
     """
     required_feature = 'grades'
+    TEMPLATE_HEADERS = ['member_name', 'system_name', 'stage_name', 'achieved_date', 'notes']
 
     def get(self, request, org_slug):
+        if request.GET.get('template'):
+            from dojo.csv_import import template_response
+            return template_response('grade-history', self.TEMPLATE_HEADERS)
         systems = ProgressionSystem.objects.filter(organisation=self.org).prefetch_related('stages')
         return render(request, 'progression/import.html', {
             'systems': systems,

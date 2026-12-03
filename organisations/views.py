@@ -776,9 +776,14 @@ class OrgSettingsView(OrgAdminMixin, View):
         }
 
     def _context(self):
+        from classes.waitlist import OFFER_MINUTES_CHOICES as WAITLIST_OFFER_CHOICES
+        from classes.waitlist import offer_minutes as waitlist_offer_minutes
+        from classes.waitlist import offer_text as waitlist_offer_text
         from .features import feature_rows
         from .optional_fields import field_groups
         return {
+            'waitlist_offer_choices': [(m, waitlist_offer_text(m)) for m in WAITLIST_OFFER_CHOICES],
+            'waitlist_offer_minutes': waitlist_offer_minutes(self.org),
             'settings_sections': [section for section in self.SECTIONS
                                   if section[0] != 'payments' or self.org.has_feature('billing')],
             'version': get_version_info(),
@@ -848,6 +853,16 @@ class OrgSettingsView(OrgAdminMixin, View):
                 else:
                     messages.error(request, f'The booking cut-off must be between 0 and '
                                             f'{Organisation.MAX_BOOKING_CUTOFF_HOURS} hours, so it wasn\'t changed.')
+            offer_minutes = request.POST.get('waitlist_offer_minutes')
+            if offer_minutes is not None:
+                from classes.waitlist import DEFAULT_OFFER_MINUTES, OFFER_MINUTES_CHOICES
+                try:
+                    minutes = int(offer_minutes)
+                except ValueError:
+                    minutes = DEFAULT_OFFER_MINUTES
+                self.org.settings = {**(self.org.settings or {}), 'waitlist_offer_minutes':
+                                     minutes if minutes in OFFER_MINUTES_CHOICES else DEFAULT_OFFER_MINUTES}
+                update_fields.append('settings')
             reminder_hours = request.POST.get('session_reminder_hours')
             if reminder_hours is not None:
                 try:
@@ -1159,13 +1174,14 @@ class AnnouncementListView(OrgMixin, View):
         return classes.order_by('name')
 
     def get(self, request, org_slug):
+        from classes.models import in_week_order
         announcements = Announcement.objects.filter(organisation=self.org)
         classes = self._sendable_classes()
         return render(request, 'org/announcements.html', {
             'org': self.org,
             'org_membership': self.org_membership,
             'announcements': announcements,
-            'classes': classes,
+            'classes': in_week_order(classes),
         })
 
     def post(self, request, org_slug):
