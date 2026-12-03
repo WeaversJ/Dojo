@@ -366,6 +366,7 @@ def _club_or_404(slug, account):
 
 class ClubView(View):
     def get(self, request, slug):
+        from billing.terms import public_plans
         account = accounts.account_for(request.user) if request.user.is_authenticated else None
         org = _club_or_404(slug, account)
         status, favourite_ids = _relations(account)
@@ -389,6 +390,7 @@ class ClubView(View):
             'takes_applications': _takes_applications(org), 'portal_members': portal_members,
             'waivers': active_waivers(org),
             'intro_offers': promos.public_offers(org),
+            'public_plans': public_plans(org),
             'review_summary': reviews.summary(org), 'reviews': club_reviews,
             'my_review': org.reviews.filter(account=account).first() if account else None,
             'can_review': reviews.can_review(account, org),

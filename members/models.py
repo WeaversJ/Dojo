@@ -50,6 +50,11 @@ class Member(NameParts, models.Model):
     # can switch them off in their portal.
     occasional_emails = models.BooleanField('birthday and "we miss you" emails', default=True)
     token = models.CharField(max_length=64, unique=True, default=generate_token)
+    # Plans' joining fees and minimum terms (billing/terms.py).
+    plan_started_on = models.DateField(null=True, blank=True,
+                                       help_text='When they went on their current plan: starts any minimum term.')
+    joining_fee_settled = models.BooleanField(
+        default=False, help_text='Charged a joining fee already, or a member from before joining fees: never charged one.')
     token_created_at = models.DateTimeField(default=timezone.now, help_text='When the current portal token was issued — used to auto-rotate stale links')
     joined_date = models.DateField(null=True, blank=True)
     custom_field_values = models.JSONField(default=dict, blank=True)
@@ -117,6 +122,25 @@ class Member(NameParts, models.Model):
         helped = self.helped_sessions.filter(present=True).count()
         is_helper = helped > 0 or self.helping_classes.exists() or self.helped_sessions.exists()
         return {'attended': attended, 'helped': helped if is_helper else None}
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        member = super().from_db(db, field_names, values)
+        # The plan they were on, to notice a change when saved (billing/terms.py).
+        member._loaded_policy_id = member.__dict__.get('billing_policy_id', ...)
+        return member
+
+    def save(self, *args, **kwargs):
+        loaded = getattr(self, '_loaded_policy_id', ...)
+        update_fields = kwargs.get('update_fields')
+        changed = ((self._state.adding and self.billing_policy_id is not None)
+                   or (loaded is not ... and loaded != self.billing_policy_id
+                       and (update_fields is None or 'billing_policy' in update_fields)))
+        super().save(*args, **kwargs)
+        self._loaded_policy_id = self.billing_policy_id
+        if changed:
+            from billing.terms import plan_changed
+            plan_changed(self)
 
     def __str__(self):
         return self.name

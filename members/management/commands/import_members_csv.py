@@ -141,7 +141,7 @@ class Command(BaseCommand):
                 )
 
                 if not dry_run:
-                    Member.objects.create(**fields)
+                    Member.objects.create(joining_fee_settled=True, **fields)   # existing members: no joining fee
                 created += 1
 
             if dry_run:

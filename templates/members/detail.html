@@ -71,6 +71,9 @@
                 <i class="bi bi-exclamation-triangle me-1"></i>
                 {{ member.name }} asked to stop training via the member portal, {{ leaving_request.requested_at|date:"d M Y" }}.
             </p>
+            {% if plan_in_term %}
+            <p class="small mb-0 mt-1"><i class="bi bi-calendar-range me-1"></i>Within the {{ member.billing_policy.name }} plan's minimum term, until {{ plan_term_ends|date:"j M Y" }}.</p>
+            {% endif %}
             {% if leaving_request.reason %}
             <p class="small text-muted mb-0 mt-1 fst-italic">"{{ leaving_request.reason }}"</p>
             {% endif %}
@@ -667,6 +670,7 @@
                                 {% if member.billing_policy %}
                                 <div class="fw-medium">{{ member.billing_policy.name }}</div>
                                 <div class="text-muted small">{% if member.billing_policy.is_bundle %}Session bundle: {{ member.billing_policy.price_summary }}{% else %}£{{ member.billing_policy.amount }} / {{ member.billing_policy.get_billing_cycle_display|lower }}{% endif %}</div>
+                                {% if plan_term_ends %}<div class="small {% if plan_in_term %}text-warning-emphasis{% else %}text-muted{% endif %}"><i class="bi bi-calendar-range me-1"></i>Minimum term {% if plan_in_term %}until{% else %}ended{% endif %} {{ plan_term_ends|date:"j M Y" }} <span class="text-muted">(on this plan since {{ member.plan_started_on|date:"j M Y" }})</span></div>{% endif %}
                                 {% else %}
                                 <span class="text-muted small">None assigned — falls back to class policy</span>
                                 {% endif %}
