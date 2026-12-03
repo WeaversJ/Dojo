@@ -903,10 +903,18 @@ class MemberExportView(OrgAdminMixin, View):
 class MemberImportView(OrgAdminMixin, View):
     template_name = 'members/import.html'
 
-    EXPECTED_HEADERS = ['name', 'date_of_birth', 'email', 'phone', 'joined_date', 'notes']
-
     def get(self, request, org_slug):
+        if request.GET.get('template'):
+            from dojo.csv_import import template_response
+            return template_response('members', self.template_headers())
         return self._render(request)
+
+    def template_headers(self):
+        """The columns this import reads, leaving out fields the club has switched off."""
+        return ['name'] + [
+            name for name in ('date_of_birth', 'email', 'phone', 'joined_date')
+            if name == 'email' or self.org.has_field(name)
+        ]
 
     def _render(self, request, preview=None, errors=None, raw_csv=None):
         from django.shortcuts import render
