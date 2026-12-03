@@ -58,6 +58,7 @@
             <div>
                 <div class="fw-semibold">{{ plan.policy.name }}{% if plan.policy.is_family_plan %} <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-normal">Family plan</span>{% endif %}</div>
                 <div class="small text-muted">{{ plan.policy.limit_text }}</div>
+                {% if plan.term_ends %}<div class="small text-muted"><i class="bi bi-calendar-range me-1"></i>Minimum term {% if plan.locked %}until{% else %}ended{% endif %} {{ plan.term_ends|date:"j F Y" }}</div>{% endif %}
             </div>
             {% if plan.limited %}
             <div class="text-end">
@@ -104,7 +105,7 @@
             {% for p in plans %}
             <form method="post" action="{% url 'portal_booking_action' token=member.token %}"
                   class="d-flex flex-wrap justify-content-between align-items-center gap-2 border rounded p-2"
-                  data-confirm="{% if p.is_bundle %}Buy {{ p.name }} ({{ p.price_summary }})?{% if plan.policy and not bundle.on %} It replaces your {{ plan.policy.name }} plan: you'll book sessions one at a time, each using one from the bundle.{% endif %}{% if bundle.payable %} You'll pay on the next page.{% else %} This adds an invoice to pay the club.{% endif %}{% elif p.is_family_plan %}Switch to {{ p.name }}? It’s a family plan, so it will be put on everyone in your family.{% else %}Switch {{ member.name }} to {{ p.name }}? This changes what is billed from the next invoice.{% endif %}">
+                  data-confirm="{% if p.is_bundle %}Buy {{ p.name }} ({{ p.price_summary }})?{% if plan.policy and not bundle.on %} It replaces your {{ plan.policy.name }} plan: you'll book sessions one at a time, each using one from the bundle.{% endif %}{% if bundle.payable %} You'll pay on the next page.{% else %} This adds an invoice to pay the club.{% endif %}{% elif p.is_family_plan %}Switch to {{ p.name }}? It’s a family plan, so it will be put on everyone in your family.{% else %}Switch {{ member.name }} to {{ p.name }}? This changes what is billed from the next invoice.{% endif %}{% if p.joining_fee and plan.fee_due %} There's a £{{ p.joining_fee }} joining fee, invoiced now.{% endif %}{% if p.minimum_term_text %} It has a {{ p.minimum_term_text }}: you won't be able to switch plan online until it ends.{% endif %}">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="choose_plan">
                 <input type="hidden" name="policy_id" value="{{ p.pk }}">
@@ -116,9 +117,12 @@
                     <div class="small fw-semibold">{{ p.name }}{% if p.is_family_plan %} <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-normal">Family plan{% if p.max_family_members %}: up to {{ p.max_family_members }} people{% endif %}</span>{% endif %}<span class="text-muted fw-normal"> · {{ p.display_amount }} {{ p.get_billing_cycle_display|lower }}</span></div>
                     <div class="small text-muted">{{ p.limit_text }}{% if p.plan_description %} · {{ p.plan_description }}{% endif %}</div>
                     {% endif %}
+                    {% if p.joining_fee and plan.fee_due or p.minimum_term_text %}<div class="small text-muted">{% if p.joining_fee and plan.fee_due %}£{{ p.joining_fee }} joining fee{% endif %}{% if p.joining_fee and plan.fee_due and p.minimum_term_text %} · {% endif %}{{ p.minimum_term_text|capfirst }}</div>{% endif %}
                 </div>
                 {% if plan.policy.pk == p.pk %}
                 <span class="badge bg-success-subtle text-success">Your plan</span>
+                {% elif plan.locked %}
+                <span class="small text-muted text-end" style="max-width:12rem;">Available after your minimum term</span>
                 {% elif p.is_bundle %}
                 <button type="submit" class="btn btn-sm btn-dark" name="action" value="buy_bundle">Buy</button>
                 {% else %}

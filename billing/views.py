@@ -747,6 +747,7 @@ class BillingPolicyListView(BillingManagerMixin, View):
             'org_membership': self.org_membership,
             'policies': policies,
             'terms': terms,
+            'term_choices': [m for m in BillingPolicy.MINIMUM_TERM_CHOICES if m],
         })
 
 
@@ -819,12 +820,38 @@ def _bundle_fields(post):
 
 def _policy_type_fields(post, policy=None):
     """The fields that depend on the policy's type (regular plan or session bundle): (values, error)."""
-    if post.get('policy_type') == 'bundle':
-        return _bundle_fields(post)
-    values, error = _plan_fields(post)
-    if values is not None and (policy is None or policy.is_bundle):
-        values['pricing_model'] = BillingPolicy.PricingModel.FLAT   # (an existing per-session policy stays per-session)
-    return values, error
+    bundle = post.get('policy_type') == 'bundle'
+    if bundle:
+        values, error = _bundle_fields(post)
+    else:
+        values, error = _plan_fields(post)
+        if values is not None and (policy is None or policy.is_bundle):
+            values['pricing_model'] = BillingPolicy.PricingModel.FLAT   # (an existing per-session policy stays per-session)
+    if values is None:
+        return values, error
+    terms, error = _terms_fields(post, bundle)
+    return ({**values, **terms}, None) if terms is not None else (None, error)
+
+
+def _terms_fields(post, bundle):
+    """Joining fee, minimum term and public listing (billing/terms.py): (values, error)."""
+    raw = (post.get('joining_fee') or '').strip()
+    fee = None
+    if raw:
+        try:
+            fee = BillingPolicy._meta.get_field('joining_fee').clean(Decimal(raw), None)
+        except (InvalidOperation, ValidationError):
+            return None, 'The joining fee must be an amount in pounds, or blank for none.'
+        if fee < 0:
+            return None, 'The joining fee can\'t be negative.'
+        fee = fee or None
+    try:
+        months = int(post.get('minimum_term_months') or 0)
+    except ValueError:
+        months = 0
+    if bundle or months not in BillingPolicy.MINIMUM_TERM_CHOICES:
+        months = 0
+    return {'joining_fee': fee, 'minimum_term_months': months, 'show_publicly': post.get('show_publicly') == '1'}, None
 
 
 class BillingPolicyCreateView(BillingManagerMixin, View):

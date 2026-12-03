@@ -51,6 +51,25 @@ class BillingPolicy(models.Model):
     plan_description = models.TextField(
         blank=True, help_text='Shown to members when they choose a plan (the description above is internal).',
     )
+    # Joining and commitment (billing/terms.py).
+    MINIMUM_TERM_CHOICES = (0, 1, 3, 6, 12)
+    joining_fee = models.DecimalField(
+        max_digits=8, decimal_places=2, null=True, blank=True,
+        help_text='Charged once, as its own invoice, when a new member first goes on this plan.',
+    )
+    minimum_term_months = models.PositiveSmallIntegerField(
+        default=0, help_text='Members commit to this plan for this many months; they can\'t switch or cancel '
+                             'online before it ends. 0: no minimum term.',
+    )
+    @property
+    def minimum_term_text(self):
+        from .terms import term_text
+        return '' if self.is_bundle else term_text(self)
+
+    show_publicly = models.BooleanField(
+        default=False, help_text='List this plan, with its price, on the club\'s public page in Find clubs. '
+                                 'Otherwise it\'s members-only.',
+    )
     is_family_plan = models.BooleanField(
         default=False,
         help_text='One plan for a whole family (members linked in a family group). A flat price is charged '

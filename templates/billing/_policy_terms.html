@@ -1,0 +1,24 @@
+{# Joining fee, minimum term and public listing (billing/terms.py). Needs: p (the policy, or None), pid. #}
+<div class="border rounded-3 p-3 mb-3 bg-light-subtle">
+    <div class="small fw-semibold mb-2">Joining and commitment</div>
+    <div class="row g-2">
+        <div class="col-sm-6">
+            <label class="form-label small" for="pt{{ pid }}JoiningFee">Joining fee (£)</label>
+            <input type="number" name="joining_fee" id="pt{{ pid }}JoiningFee" class="form-control form-control-sm" step="0.01" min="0" max="9999.99"
+                   value="{{ p.joining_fee|default_if_none:'' }}" placeholder="None">
+        </div>
+        <div class="col-sm-6" data-policy-only="regular">
+            <label class="form-label small" for="pt{{ pid }}Term">Minimum term</label>
+            <select name="minimum_term_months" id="pt{{ pid }}Term" class="form-select form-select-sm">
+                <option value="0">None</option>
+                {% for months in term_choices %}<option value="{{ months }}"{% if p.minimum_term_months == months %} selected{% endif %}>{{ months }} month{{ months|pluralize }}</option>{% endfor %}
+            </select>
+        </div>
+    </div>
+    <div class="form-text mb-2">A joining fee is charged once, as its own invoice, when a new member first goes on this plan (never to members from before joining fees, or imported ones). Cancel the invoice to waive it. Within a minimum term, members can't switch plan or cancel online; you can still change their plan.</div>
+    <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" name="show_publicly" value="1" id="pt{{ pid }}Public"{% if p.show_publicly %} checked{% endif %}>
+        <label class="form-check-label small" for="pt{{ pid }}Public">Show this plan and its price on our club page in Find clubs</label>
+    </div>
+    <div class="form-text">Otherwise it's members-only.</div>
+</div>

@@ -60,6 +60,26 @@
         </div>
     </section>
     {% endif %}
+    {% if public_plans %}
+    <section class="mt-4" id="plans" aria-labelledby="plans-title">
+        <div class="p-section"><h2 class="p-section-title" id="plans-title">Plans and prices</h2></div>
+        <div class="card">
+            {% for p in public_plans %}
+            <div class="p-row">
+                <div class="p-row-main">
+                    <div class="p-row-title">{{ p.name }}{% if p.is_family_plan %} <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-normal">Family plan</span>{% endif %}</div>
+                    <div class="p-row-sub">{% if p.is_bundle %}{{ p.bundle_text|capfirst }}{% else %}{{ p.limit_text }}{% endif %}{% if p.plan_description %} · {{ p.plan_description }}{% endif %}</div>
+                    {% if p.joining_fee or p.minimum_term_text %}<div class="p-row-sub">{% if p.joining_fee %}£{{ p.joining_fee }} joining fee{% endif %}{% if p.joining_fee and p.minimum_term_text %} · {% endif %}{{ p.minimum_term_text|capfirst }}</div>{% endif %}
+                </div>
+                <div class="text-end text-nowrap">
+                    <div class="fw-semibold">{% if p.is_bundle %}{{ p.price_summary }}{% else %}{{ p.display_amount }}{% endif %}</div>
+                    {% if not p.is_bundle %}<div class="p-caption">{{ p.get_billing_cycle_display|lower }}</div>{% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
     {% if org.public_timetable %}
     <section class="mt-4" id="timetable" aria-labelledby="timetable-title">
         <div class="p-section"><h2 class="p-section-title" id="timetable-title">Timetable</h2></div>

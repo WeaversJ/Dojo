@@ -348,11 +348,9 @@ class MemberDetailView(OrgAdminMixin, DetailView):
         context['leaving_request'] = self.object.leaving_requests.filter(
             status=MemberLeavingRequest.Status.PENDING
         ).first()
-        from django.utils import timezone
-        from . import pauses
-        context['pause'] = pause = pauses.live(self.object)
-        context['pause_now'] = bool(pause and pause.starts_on <= timezone.localdate())
-        context['pause_today'] = timezone.localdate()
+        from billing import terms
+        context['plan_term_ends'] = terms.term_ends_on(self.object)
+        context['plan_in_term'] = terms.in_minimum_term(self.object)
         # DojoUK's syllabus (technique sign-offs), shown only when a club switches the
         # Syllabus feature on. This fork's own syllabus checklist is `syllabus_cards` above.
         context['technique_syllabus_cards'] = []
@@ -472,6 +470,8 @@ class MemberBillingPolicySetView(OrgAdminMixin, View):
         policy_id = request.POST.get('billing_policy')
         policy = get_object_or_404(BillingPolicy, pk=policy_id, organisation=self.org) if policy_id else None
         from .family import FamilyPlanFull
+        from billing.models import Invoice
+        before = set(Invoice.objects.filter(organisation=self.org, period__startswith='Joining fee:').values_list('pk', flat=True))
         try:
             changed = assign_plan(member, policy)
         except FamilyPlanFull as e:
@@ -482,6 +482,11 @@ class MemberBillingPolicySetView(OrgAdminMixin, View):
                                       f'members: {", ".join(m.name for m in changed)}.')
         else:
             messages.success(request, f'Billing policy updated for {member.name}.')
+        # Joining fees charged by the change (billing/terms.py).
+        fees = Invoice.objects.filter(organisation=self.org, period__startswith='Joining fee:').exclude(pk__in=before)
+        for invoice in fees.select_related('member'):
+            messages.info(request, f'{invoice.member.name} has been sent a £{invoice.amount} joining fee invoice, as they '
+                                   f'hadn\'t paid one. Cancel it from their Billing tab to waive it.')
         return redirect_to_member(self.org.slug, member.pk, 'billing')
 
 
@@ -1078,6 +1083,7 @@ class MemberImportView(OrgAdminMixin, View):
                 phone=r['phone'],
                 date_of_birth=r['date_of_birth'],
                 joined_date=r['joined_date'],
+                joining_fee_settled=True,   # existing members of the club, brought over: never charged one
             )
             created += 1
 

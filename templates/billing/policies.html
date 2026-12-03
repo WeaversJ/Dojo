@@ -42,6 +42,9 @@
                             {% if policy.is_bundle %}<span class="badge bg-light text-dark border">{% if policy.bundle_cancel_returns %}<i class="bi bi-arrow-counterclockwise me-1"></i>Cancelling gives the session back{% else %}<i class="bi bi-x-circle me-1"></i>Cancelling keeps the session{% endif %}</span>{% endif %}
                             {% if policy.is_family_plan %}<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><i class="bi bi-people me-1"></i>Family plan{% if policy.max_family_members %}: up to {{ policy.max_family_members }}{% endif %}</span>{% endif %}
                             {% if policy.member_selectable %}<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">{% if policy.is_bundle %}Members can buy{% else %}Members can choose{% endif %}</span>{% endif %}
+                            {% if policy.joining_fee %}<span class="badge bg-light text-dark border"><i class="bi bi-door-open me-1"></i>£{{ policy.joining_fee }} joining fee</span>{% endif %}
+                            {% if policy.minimum_term_months and not policy.is_bundle %}<span class="badge bg-light text-dark border"><i class="bi bi-calendar-range me-1"></i>{{ policy.minimum_term_months }}-month minimum term</span>{% endif %}
+                            {% if policy.show_publicly %}<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle"><i class="bi bi-globe me-1"></i>On club page</span>{% else %}<span class="badge bg-light text-muted border"><i class="bi bi-lock me-1"></i>Members-only</span>{% endif %}
                         </div>
 
                         <!-- Discounts for this policy -->
@@ -161,6 +164,7 @@
                                     <label class="form-label small">Description shown to members</label>
                                     <textarea name="plan_description" class="form-control" rows="2" placeholder="e.g. Train as often as you like">{{ policy.plan_description }}</textarea>
                                 </div>
+                                {% include "billing/_policy_terms.html" with p=policy pid=policy.pk %}
                                 <div class="form-check">
                                     <input class="form-check-input" type="checkbox" name="is_active" value="1" id="isActive{{ policy.pk }}" {% if policy.is_active %}checked{% endif %}>
                                     <label class="form-check-label small" for="isActive{{ policy.pk }}">Active</label>
@@ -366,6 +370,7 @@
                                 <label class="form-label small">Description shown to members</label>
                                 <textarea name="plan_description" class="form-control" rows="2" placeholder="e.g. Train as often as you like"></textarea>
                             </div>
+                    {% include "billing/_policy_terms.html" with p=None pid="New" %}
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>

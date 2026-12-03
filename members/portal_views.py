@@ -356,7 +356,7 @@ def _plan_context(member, quota, today):
     policy = member.billing_policy
     class_limited = bool(policy and policy.limits_classes)
     classes_used = booking.enrolled_class_count(member) if class_limited else None
-    from billing import bundles, payments
+    from billing import bundles, payments, terms
     on_bundle = bundles.on_bundle(member)
     wallet = bundles.wallet(member) if on_bundle or plans else None
     for b in (wallet or {}).get('pending', []):
@@ -369,6 +369,9 @@ def _plan_context(member, quota, today):
         },
         'plan': {
             'policy': policy, 'limited': quota.limited, 'limit': quota.limit,
+            # Minimum terms and joining fees (billing/terms.py).
+            'term_ends': terms.term_ends_on(member), 'locked': terms.in_minimum_term(member, today),
+            'fee_due': not member.joining_fee_settled,
             'used': quota.used(), 'period': quota.period, 'period_label': quota.label(today),
             'remaining': max(0, quota.limit - quota.used()) if quota.limited else None,
             # Class-limited plans: how many classes they're enrolled on, out of how many allowed.
@@ -655,6 +658,10 @@ class PortalBookingActionView(View):
                     BillingPolicy, pk=request.POST.get('policy_id'), organisation=org,
                     is_active=True, member_selectable=True,
                 )
+                from billing.terms import switch_problem
+                problem = switch_problem(member, policy)
+                if problem:
+                    raise booking.BookingError(problem)
                 from members.family import FamilyPlanFull, assign_plan
                 try:
                     changed = assign_plan(member, policy)
@@ -696,6 +703,9 @@ class PortalBookingActionView(View):
                     if not policy.member_selectable:
                         raise booking.BookingError(f'The code {discount.code} is for the {policy.name} plan. '
                                                    f'Ask {org.name} to move you onto it.')
+                    from billing.terms import switch_problem
+                    if switch_problem(member, policy):
+                        raise booking.BookingError(switch_problem(member, policy))
                     from members.family import FamilyPlanFull, assign_plan
                     try:
                         assign_plan(member, policy)
@@ -794,6 +804,9 @@ class PortalBookingActionView(View):
         plans_url = request.build_absolute_uri(reverse('portal_plans', kwargs={'token': token}))
         try:
             if member.billing_policy_id != policy.pk:
+                from billing.terms import switch_problem
+                if switch_problem(member, policy):
+                    raise BookingError(switch_problem(member, policy))
                 from members.family import FamilyPlanFull, assign_plan
                 try:
                     assign_plan(member, policy)
@@ -926,7 +939,13 @@ class RequestStopTrainingView(View):
             "We've let the club know you're planning to stop training — they'll be in touch, "
             "and your account stays as-is until then.",
         )
-        return redirect('portal_membership', token=token)
+        from billing import terms
+        if terms.in_minimum_term(member):
+            ends = terms.term_ends_on(member)
+            messages.info(request, f'Your {member.billing_policy.name} plan has a minimum term until {ends.day} '
+                                   f'{ends:%B %Y}, so {member.organisation.name} will let you know about any '
+                                   f'payments due until then.')
+        return redirect('portal_my_details', token=token)
 
 
 class PortalSyllabusView(View):
