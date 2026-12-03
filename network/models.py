@@ -52,6 +52,44 @@ class MemberAccount(NameParts, models.Model):
         return f'{self.name} <{self.email}>'
 
 
+class AccountPerson(NameParts, models.Model):
+    """
+    Someone the account holder looks after, such as their child, kept in their Dojo account so the
+    parent can fill in their details once and apply for them to join clubs (network/people.py).
+
+    Their own details are personal: name, date of birth, preferred name, pronouns and medical
+    information. Their address, phone and emergency contacts are the account holder's, unless
+    `own_contact` is set, when their own below are used (with an email of their own, if they have one).
+    """
+    account = models.ForeignKey(MemberAccount, on_delete=models.CASCADE, related_name='people')
+    name = models.CharField(max_length=255)
+    first_name = models.CharField(max_length=150, blank=True)
+    surname = models.CharField(max_length=150, blank=True)
+    preferred_name = models.CharField(max_length=150, blank=True, help_text='What they like to be called, if not their first name')
+    pronouns = models.CharField(max_length=30, blank=True)
+    date_of_birth = models.DateField(null=True, blank=True)
+    medical_info = models.TextField(blank=True)
+    own_contact = models.BooleanField(default=False, help_text='Use their own address, phone and emergency contacts')
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=20, blank=True)
+    address_line1 = models.CharField(max_length=255, blank=True)
+    address_line2 = models.CharField(max_length=255, blank=True)
+    city = models.CharField('town or city', max_length=100, blank=True)
+    county = models.CharField(max_length=100, blank=True)
+    postcode = models.CharField(max_length=20, blank=True)
+    emergency_contact_name = models.CharField(max_length=255, blank=True)
+    emergency_contact_phone = models.CharField(max_length=20, blank=True)
+    emergency_contact_2_name = models.CharField('second emergency contact name', max_length=255, blank=True)
+    emergency_contact_2_phone = models.CharField('second emergency contact phone', max_length=20, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'pk']
+
+    def __str__(self):
+        return f'{self.name} (on {self.account.name}\'s account)'
+
+
 class FavouriteClub(models.Model):
     """A club a member has saved from the club finder, to come back to or join."""
     account = models.ForeignKey(MemberAccount, on_delete=models.CASCADE, related_name='favourites')
