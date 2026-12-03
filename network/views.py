@@ -16,7 +16,7 @@ from organisations.models import Organisation
 from dojo.mixins import OrgMixin
 from members.names import PRONOUN_SUGGESTIONS
 
-from . import accounts, finder, reviews
+from . import accounts, finder, reviews, seo
 from .forms import SignInForm, SignUpForm
 from .models import FavouriteClub
 
@@ -148,6 +148,14 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
     template_name = 'network/password_reset_confirm.html'
     success_url = reverse_lazy('network_password_reset_complete')
 
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        # The link came to their email, so the address is theirs (e.g. a new account moved off a parent's).
+        account = getattr(form.user, 'member_account', None)
+        if account is not None:
+            accounts.mark_verified(account)
+        return response
+
 
 class PasswordResetCompleteView(auth_views.PasswordResetCompleteView):
     template_name = 'network/password_reset_complete.html'
@@ -257,6 +265,23 @@ class ProgressionView(AccountRequiredMixin, View):
         return redirect(reverse('network_progression') + ('?welcome=1' if request.POST.get('welcome') == '1' else ''))
 
 
+def _people_switcher(account, current=None, adding=False):
+    """
+    My details' switcher: the account holder, then each person on their account, and Add someone.
+    `current` is the AccountPerson shown (None: the account holder, unless adding someone).
+    """
+    def short(name):
+        return (name.split() or [name])[0]
+    me = account.name or account.email
+    people = [{'name': me, 'short_name': short(me), 'url': reverse('network_details'),
+               'current': current is None and not adding}]
+    for person in account.people.all():
+        people.append({'name': person.name, 'short_name': short(person.name),
+                       'url': reverse('network_person', kwargs={'pk': person.pk}),
+                       'current': current is not None and person.pk == current.pk})
+    return {'people': people, 'add_url': reverse('network_person_add'), 'adding': adding}
+
+
 class DetailsView(AccountRequiredMixin, View):
     """
     My details: kept once in the account, used to fill in each club's join form, and kept up to date
@@ -271,6 +296,7 @@ class DetailsView(AccountRequiredMixin, View):
             'name': {'first_name': self.account.first_name, 'surname': self.account.surname} if name is None else name,
             'pronoun_suggestions': PRONOUN_SUGGESTIONS,
             'own_clubs': sorted({m.organisation.name for m in own}),
+            'switcher': _people_switcher(self.account),
         })
 
     def get(self, request):
@@ -295,10 +321,183 @@ class DetailsView(AccountRequiredMixin, View):
             setattr(self.account, field, value)
         self.account.save()
         updated = details.sync(self.account, changed)
+        # People on the account who use these contact details: their club records too.
+        from . import people
+        updated = sorted(set(updated) | people.sync_shared_contact(self.account, changed), key=lambda org: org.name)
         message = 'My details saved.'
         if updated:
             message += f' Updated at {", ".join(org.name for org in updated)}.'
         messages.success(request, message)
+        return redirect('network_details')
+
+
+class PersonDetailsView(AccountRequiredMixin, View):
+    """
+    My details for someone on the account, such as the account holder's child: add them, change
+    their details (kept up to date at the clubs they've joined), or take them off the account.
+    """
+
+    def _person(self, pk):
+        from .models import AccountPerson
+        if pk is None:
+            return None
+        return get_object_or_404(AccountPerson, pk=pk, account=self.account)
+
+    def _render(self, request, person, data=None, errors=()):
+        from . import people
+        clubs = sorted({m.organisation.name for m in people.memberships(person)}) if person else []
+        own_contact = (data.get('own_contact') == '1') if data is not None else bool(person and person.own_contact)
+        return render(request, 'network/person.html', {
+            'active': 'details', 'account': self.account, 'person': person, 'errors': errors,
+            'name': ({'first_name': data.get('first_name', ''), 'surname': data.get('surname', '')} if data is not None
+                     else {'first_name': person.first_name if person else '', 'surname': person.surname if person else ''}),
+            'groups': people.form_groups(person, data), 'own_contact': own_contact,
+            'pronoun_suggestions': PRONOUN_SUGGESTIONS, 'clubs': clubs,
+            'next': _next_url(request, ''),
+            'switcher': _people_switcher(self.account, person, adding=person is None),
+        })
+
+    def get(self, request, pk=None):
+        return self._render(request, self._person(pk))
+
+    def post(self, request, pk=None):
+        from . import people
+        from .models import AccountPerson
+        person = self._person(pk)
+        if person is not None and request.POST.get('action') == 'remove':
+            name = person.name
+            person.delete()   # their club records stay, as each club's own copy
+            messages.success(request, f'{name} is no longer on your account. Any clubs they\'ve joined keep their records.')
+            return redirect('network_details')
+        values, errors = people.clean(request.POST)
+        if errors:
+            return self._render(request, person, request.POST, errors)
+        adding = person is None
+        if adding:
+            person = AccountPerson(account=self.account)
+        changed = [f for f, v in values.items() if getattr(person, f) != v]
+        if 'own_contact' in changed:
+            changed += people.CONTACT + ['email']   # their contact details now come from somewhere else
+        if 'first_name' in changed or 'surname' in changed:
+            changed.append('name')
+        for field, new in values.items():
+            setattr(person, field, new)
+        person.save()
+        updated = set() if adding else people.sync(person, changed)
+        message = f'{person.first_name} added to your account.' if adding else f'{person.first_name}\'s details saved.'
+        if updated:
+            message += f' Updated at {", ".join(sorted(org.name for org in updated))}.'
+        messages.success(request, message)
+        nxt = _next_url(request, '')
+        if adding and nxt:
+            return redirect(nxt)
+        return redirect('network_person', pk=person.pk)
+
+
+class JoinReviewView(AccountRequiredMixin, View):
+    """
+    Apply for several people on the account at once: review each person's details as the club asks
+    for them, then sign the club's documents once. One application per person, all or none.
+    """
+
+    def _setup(self, request, slug, source):
+        from . import joining
+        org = _club_or_404(slug, self.account)
+        if not _takes_applications(org):
+            messages.info(request, f'{org.name} isn\'t taking applications online. Contact them to join.')
+            return org, None
+        applicants = joining.chosen(self.account, org, source.getlist('who'))
+        if not applicants:
+            messages.info(request, 'Choose who\'s joining.')
+            return org, None
+        return org, applicants
+
+    def _render(self, request, org, applicants, data=None, errors=()):
+        from billing import promos
+        from members.signup import active_waivers, trial_class
+        from members.models import MemberApplication
+        from . import joining
+        source = (data or {}).get('source') or request.GET.get('source', '')
+        code = (data or {}).get('promo_code') or request.GET.get('code', '')
+        agreed = {key[len('agree_'):] for key in (data or {}) if key.startswith('agree_')}
+        asks_codes = False
+        if org.has_feature('billing'):
+            from billing.models import PolicyDiscount
+            asks_codes = PolicyDiscount.objects.filter(policy__organisation=org, policy__is_active=True).exclude(code='').exists()
+        return render(request, 'network/join_review.html', {
+            'active': 'finder', 'org': org, 'account': self.account, 'errors': errors,
+            'cards': joining.cards(org, self.account, applicants, data),
+            'who': [a['key'] for a in applicants], 'names': [a['name'] for a in applicants],
+            'waivers': active_waivers(org), 'agreed': agreed,
+            'signer_name': (data or {}).get('signer_name') or self.account.name,
+            'trial_class': trial_class(org, (data or {}).get('trial_class') or request.GET.get('class')),
+            'source': source if source in MemberApplication.Source.values else '',
+            'ask_promo': asks_codes, 'promo_code': promos.normalise(code) if code else '',
+            'intro_offers': promos.public_offers(org) if org.has_feature('billing') else [],
+            'pronoun_suggestions': PRONOUN_SUGGESTIONS,
+            'show_waiver': bool(errors) and all(e.split(': ', 1)[-1] == e for e in errors),
+        })
+
+    def get(self, request, slug):
+        org, applicants = self._setup(request, slug, request.GET)
+        if applicants is None:
+            return redirect(reverse('network_club', kwargs={'slug': org.slug}) + '#join')
+        return self._render(request, org, applicants)
+
+    def post(self, request, slug):
+        from members.signup import client_ip
+        from . import joining
+        org, applicants = self._setup(request, slug, request.POST)
+        if applicants is None:
+            return redirect(reverse('network_club', kwargs={'slug': org.slug}) + '#join')
+        applications, errors = joining.apply(org, self.account, applicants, request.POST, client_ip(request))
+        if errors:
+            return self._render(request, org, applicants, request.POST, errors)
+        return render(request, 'members/signup_done.html', {
+            'org': org, 'account': self.account, 'applied_for': [a.name for a in applications]})
+
+
+class SpinOffView(AccountRequiredMixin, View):
+    """
+    Move someone on the account (a child who's grown up) onto their own Dojo account: their club
+    memberships, plans, bookings, grades and applications go with them; the parent stays their
+    parent or guardian at each club, which keeps them linked as a family.
+    """
+
+    def _render(self, request, person, email='', errors=()):
+        from . import spinoff
+        return render(request, 'network/spin_off.html', {
+            'active': 'details', 'account': self.account, 'person': person, 'errors': errors,
+            'email': email, 'moving': spinoff.what_moves(person), 'age': spinoff.age(person), 'min_age': spinoff.MIN_AGE,
+            'favourites': [f.organisation.name for f in self.account.favourites.select_related('organisation')],
+            'switcher': _people_switcher(self.account, person),
+        })
+
+    def get(self, request, pk):
+        from .models import AccountPerson
+        person = get_object_or_404(AccountPerson, pk=pk, account=self.account)
+        return self._render(request, person, person.email if person.own_contact else '')
+
+    def post(self, request, pk):
+        from . import spinoff
+        from .models import AccountPerson
+        person = get_object_or_404(AccountPerson, pk=pk, account=self.account)
+        email = request.POST.get('email', '')
+        errors = spinoff.problems(person, email)
+        if not request.POST.get('confirm'):
+            errors.append(f'Tick to confirm {person.first_name}\'s memberships move to their account.')
+        if errors:
+            return self._render(request, person, email, errors)
+        name = person.first_name
+        account = spinoff.spin_off(person, email)
+        try:
+            spinoff.send_invite(account, self.account)
+        except Exception:
+            messages.warning(request, f'{name} has their own account now, but we couldn\'t email them just now. '
+                                      f'They can use "Forgotten your password?" with {account.email} to sign in.')
+        else:
+            messages.success(request, f'{name} has their own Dojo account now. We\'ve emailed {account.email} a link '
+                                      f'to choose their password. You\'re still their parent or guardian at their clubs.')
         return redirect('network_details')
 
 
@@ -316,6 +515,8 @@ class FinderView(View):
             'day_choices': list(enumerate(finder.DAY_CHOICES)) if finder.publishing_timetables() else [],
             'maps_key': maps_key(), 'maps_map_id': maps_map_id(),
             'account': accounts.account_for(request.user) if request.user.is_authenticated else None,
+            'canonical_url': seo.absolute(reverse('network_finder')),
+            'directory': seo.directory(),
         })
 
 
@@ -383,8 +584,12 @@ class ClubView(View):
             timetable_days = timetable.build(org, timezone.localdate(), weeks=2)
             if status.get(org.pk, '') == '':
                 try_base = try_link_base(org, reverse('network_join', kwargs={'slug': org.slug}), 'finder')
+        review_summary = reviews.summary(org)
         return render(request, 'network/club.html', {
-            'active': 'finder',
+            'active': 'finder', 'household': household,
+            'can_apply': any(not p['status'] for p in household),
+            'apply_params': {key: request.GET[key] for key in ('class', 'source', 'code') if request.GET.get(key, '').isalnum()},
+            'open_apply': request.GET.get('apply') == '1',
             'org': org, 'account': account, 'maps_key': maps_key(), 'maps_map_id': maps_map_id(),
             'status': status.get(org.pk, ''), 'favourite': org.pk in favourite_ids,
             'takes_applications': _takes_applications(org), 'portal_members': portal_members,
@@ -481,6 +686,11 @@ class JoinClubView(AccountRequiredMixin, View):
 
     def get(self, request, slug):
         org = _club_or_404(slug, self.account)
+        params = {key: request.GET[key] for key in ('class', 'source', 'code') if request.GET.get(key, '').isalnum()}
+        if self.account.people.exists() and _takes_applications(org):
+            # Several people on the account: pick who's joining in the club page's pop-up first.
+            url = reverse('network_club', kwargs={'slug': org.slug})
+            return redirect(f'{url}?{urlencode({"apply": 1, **params})}#join')
         status, _ = _relations(self.account)
         if status.get(org.pk) == 'member':
             messages.info(request, f'You\'re already a member of {org.name}.')

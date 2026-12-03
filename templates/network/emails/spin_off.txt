@@ -1,0 +1,9 @@
+Hi {{ account.first_name|default:account.name }},
+
+{{ parent.name }} has moved you onto your own Dojo account{% if clubs %}, with your membership{{ clubs|length|pluralize }} at {{ clubs|join:", " }}{% endif %}. You can now book sessions, see your progress and manage your training yourself.
+
+Choose a password to sign in:
+
+{{ link }}
+
+You'll sign in with {{ account.email }}. If the link has expired, use "Forgotten your password?" on the sign-in page.

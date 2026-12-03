@@ -1,6 +1,19 @@
 {% extends 'network/base.html' %}
 {% load branding %}
-{% block title %}{{ org.name }} · Dojo{% endblock %}
+{% block title %}{{ seo.title }}{% endblock %}
+{% block robots %}{% if seo.listed %}index, follow, max-image-preview:large{% else %}noindex{% endif %}{% endblock %}
+{% block meta %}
+    <meta name="description" content="{{ seo.description }}">
+    <link rel="canonical" href="{{ seo.url }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Dojo">
+    <meta property="og:title" content="{{ org.name }}">
+    <meta property="og:description" content="{{ seo.description }}">
+    <meta property="og:url" content="{{ seo.url }}">
+    {% if seo.image %}<meta property="og:image" content="{{ seo.image }}">{% endif %}
+    <meta name="twitter:card" content="summary">
+    <script type="application/ld+json">{{ seo.structured_data|safe }}</script>
+{% endblock %}
 {% block page_title %}{{ org.name }}{% endblock %}
 {% block bar_title %}{{ org.name }}{% endblock %}
 {% block page_subtitle %}<p class="p-subtitle">{{ org.discipline_labels|join:" · " }}{% if review_summary.count %} · <a href="#reviews" class="text-reset"><i class="bi bi-star-fill text-warning"></i> {{ review_summary.average }} ({{ review_summary.count }} review{{ review_summary.count|pluralize }})</a>{% endif %}</p>{% endblock %}
@@ -89,6 +102,48 @@
         </script>
         <script async src="https://maps.googleapis.com/maps/api/js?key={{ maps_key|urlencode }}&callback=dojoClubMap&loading=async&libraries=marker"></script>
         {% endif %}
+        {% if household and takes_applications and can_apply %}
+        <dialog class="n-who" id="whoDialog" aria-labelledby="whoTitle">
+            <form method="get" action="{% url 'network_join_review' slug=org.slug %}" id="whoForm">
+                <h2 class="n-who-title" id="whoTitle">Who's joining {{ org.name }}?</h2>
+                <p class="p-caption mb-3">Tick everyone applying. Next you'll check each person's details, then sign {{ org.name }}'s documents once for all of them.</p>
+                <div class="n-who-list">
+                    {% for p in household %}
+                    <label class="n-who-option{% if p.status %} is-disabled{% endif %}">
+                        <input type="checkbox" name="who" value="{{ p.key }}" class="form-check-input"{% if p.status %} disabled{% endif %}>
+                        <span class="flex-grow-1"><span class="fw-semibold">{{ p.name }}</span>{% if p.key == 'me' %} <span class="p-caption">(you)</span>{% endif %}</span>
+                        {% if p.status == 'member' %}<span class="badge bg-success-subtle text-success">Member</span>
+                        {% elif p.status == 'applied' %}<span class="badge bg-warning-subtle text-warning-emphasis">Applied</span>{% endif %}
+                    </label>
+                    {% endfor %}
+                </div>
+                <a class="n-who-add" href="{% url 'network_person_add' %}?next={{ request.path|urlencode }}%3Fapply%3D1"><i class="bi bi-person-plus"></i> Add someone to your account</a>
+                {% for key, value in apply_params.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+                {% if intro_offers and not apply_params.code %}<input type="hidden" name="code" value="{{ intro_offers.0.code }}">{% endif %}
+                <div class="d-flex justify-content-end gap-2 mt-3">
+                    <button type="button" class="btn btn-outline-secondary" data-close-who>Cancel</button>
+                    <button type="submit" class="btn btn-dark" id="whoContinue" disabled>Review details</button>
+                </div>
+            </form>
+        </dialog>
+        <script>
+        (function () {
+            var dialog = document.getElementById('whoDialog'), form = document.getElementById('whoForm'),
+                go = document.getElementById('whoContinue');
+            function update() { go.disabled = !form.querySelector('input[name="who"]:checked'); }
+            form.addEventListener('change', update);
+            // The Apply button comes later in the page, so listen for it on the document.
+            document.addEventListener('click', function (e) { if (e.target.closest('[data-open-who]')) dialog.showModal(); });
+            dialog.querySelector('[data-close-who]').addEventListener('click', function () { dialog.close(); });
+            dialog.addEventListener('click', function (e) { if (e.target === dialog) dialog.close(); });
+            // The only one who can still apply is ticked for them.
+            var open = form.querySelectorAll('input[name="who"]:not(:disabled)');
+            if (open.length === 1) open[0].checked = true;
+            update();
+            {% if open_apply %}dialog.showModal();{% endif %}
+        })();
+        </script>
+        {% endif %}
         <div class="n-join{% if maps_key %} mt-3{% endif %}" id="join">
         {% for offer in intro_offers %}
         <div class="p-banner mb-3" role="note">
@@ -98,7 +153,24 @@
         {% endfor %}
         <div class="card">
             <div class="card-body d-flex flex-wrap gap-2 align-items-center">
-                {% if status == 'member' %}
+                {% if household %}
+                {# Several people on the account: where each stands, and apply for any of them. #}
+                <ul class="n-household w-100">
+                    {% for p in household %}
+                    <li><span class="n-household-name">{{ p.name }}</span>
+                        {% if p.status == 'member' %}<span class="badge bg-success-subtle text-success">Member</span>
+                        {% elif p.status == 'applied' %}<span class="badge bg-warning-subtle text-warning-emphasis">Application sent</span>
+                        {% else %}<span class="p-caption">Not a member</span>{% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% for m in portal_members %}<a class="btn btn-dark btn-sm" href="{% url 'portal_bookings' token=m.token %}">{% if portal_members|length > 1 %}{{ m.name }}: {% endif %}Book sessions</a>{% endfor %}
+                {% if takes_applications and can_apply %}
+                <button type="button" class="btn btn-dark" data-open-who>Apply to join</button>
+                {% elif not takes_applications %}
+                <span class="p-caption me-auto">This club isn't taking applications online. Contact them to join.</span>
+                {% endif %}
+                {% elif status == 'member' %}
                 <span class="badge bg-success-subtle text-success me-auto">You're a member</span>
                 {% for m in portal_members %}<a class="btn btn-dark btn-sm" href="{% url 'portal_bookings' token=m.token %}">{% if portal_members|length > 1 %}{{ m.name }}: {% endif %}Book sessions</a>{% endfor %}
                 {% elif status == 'applied' %}
@@ -108,10 +180,10 @@
                 {% else %}
                 <span class="p-caption me-auto">This club isn't taking applications online. Contact them to join.</span>
                 {% endif %}
-                {% if takes_applications and status == '' and waivers %}
+                {% if takes_applications and waivers and status == '' or takes_applications and waivers and can_apply %}
                 <div class="p-caption w-100">When you apply you'll read and sign {{ org.name }}'s {% for w in waivers %}{% if not forloop.first %}{% if forloop.last %} and {% else %}, {% endif %}{% endif %}{{ w.name }}{% endfor %}.</div>
                 {% endif %}
-                <form method="post" action="{% url 'network_favourite' slug=org.slug %}" class="{% if status != 'member' %}ms-auto{% endif %}">
+                <form method="post" action="{% url 'network_favourite' slug=org.slug %}" class="{% if status != 'member' or household %}ms-auto{% endif %}">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ request.path }}">
                     <button type="submit" class="btn btn-outline-secondary btn-sm" aria-pressed="{{ favourite|yesno:'true,false' }}">

@@ -1,0 +1,123 @@
+{% extends 'portal/base.html' %}
+
+{% block title_suffix %} — Your membership{% endblock %}
+
+{% block content %}
+
+<p class="p-lead">Need a break from training, or ready to stop? Pause to keep your place in your classes, or let {{ org.name }} know you're cancelling.</p>
+
+{% if pause %}
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+        <div class="d-flex align-items-start gap-3">
+            <span class="fs-3 text-primary lh-1"><i class="bi bi-pause-circle-fill"></i></span>
+            <div class="flex-grow-1">
+                {% if pause_now %}
+                <h2 class="h6 mb-1">Your membership is paused until {{ pause.ends_on|date:"l j F Y" }}</h2>
+                <p class="small text-muted mb-2">You keep your place in your classes, but you're not on their registers and you won't be invoiced for your plan while you're paused. You're back automatically from {{ back_on|date:"l j F" }}.</p>
+                {% else %}
+                <h2 class="h6 mb-1">Pause planned from {{ pause.starts_on|date:"l j F" }} to {{ pause.ends_on|date:"l j F Y" }}</h2>
+                <p class="small text-muted mb-2">Until then, nothing changes. While paused you keep your place in your classes, but you're not on their registers and you won't be invoiced for your plan.</p>
+                {% endif %}
+                {% if pause.reason %}<p class="small mb-2"><span class="text-muted">Reason:</span> {{ pause.reason }}</p>{% endif %}
+                {% if kept_bookings %}
+                <p class="small mb-1">You're still booked on {% if kept_bookings|length == 1 %}this session{% else %}these sessions{% endif %} during your pause. Cancel {% if kept_bookings|length == 1 %}it{% else %}any{% endif %} you won't make from <a href="{% url 'portal_bookings' token=member.token %}">Book sessions</a>:</p>
+                <ul class="small mb-2">
+                    {% for b in kept_bookings %}<li>{{ b.session.assigned_class.name }}, {{ b.session.date|date:"l j F" }}</li>{% endfor %}
+                </ul>
+                {% endif %}
+                <p class="small text-muted mb-3">Booking or enrolling on a class ends your pause early{% if not pause_now %} if it's during the pause{% endif %}.</p>
+                <form method="post" data-confirm="{% if pause_now %}End your pause now? You'll be on your classes' registers again from today, and back to paying for your plan as usual.{% else %}Call off your planned pause?{% endif %}"
+                      data-confirm-button="{% if pause_now %}End my pause{% else %}Call it off{% endif %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="end_pause">
+                    <button type="submit" class="btn btn-dark btn-sm">{% if pause_now %}End my pause now{% else %}Call off this pause{% endif %}</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if not pause %}
+<div class="card border-0 shadow-sm mb-4" id="pause">
+    <div class="card-header bg-white border-bottom py-3"><h2 class="h6 mb-0"><i class="bi bi-pause-circle me-1"></i> Pause your membership</h2></div>
+    <div class="card-body">
+        {% if can_pause %}
+        <p class="small text-muted">Taking a break, like an injury, exams or a holiday? Pause for up to {{ org.max_pause_weeks }} week{{ org.max_pause_weeks|pluralize }}. You keep your place in your classes, but you won't be on their registers or invoiced for your plan until you're back. Booking or enrolling on a class ends the pause early.</p>
+        <form method="post" data-confirm="Pause your membership? You'll keep your place in your classes, but won't be on their registers or invoiced for your plan while you're paused."
+              data-confirm-button="Pause my membership">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="pause">
+            <div class="row g-3">
+                <div class="col-sm-6">
+                    <label class="form-label small fw-semibold" for="pause-start">Starting</label>
+                    <input type="date" name="starts_on" id="pause-start" class="form-control" required
+                           min="{{ today|date:'Y-m-d' }}" max="{{ latest_start|date:'Y-m-d' }}" value="{{ form.starts_on }}">
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label small fw-semibold" for="pause-weeks">For</label>
+                    <select name="weeks" id="pause-weeks" class="form-select" required>
+                        <option value="">Choose…</option>
+                        {% for w in week_choices %}<option value="{{ w }}"{% if form.weeks == w|stringformat:"s" %} selected{% endif %}>{{ w }} week{{ w|pluralize }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold" for="pause-reason">Reason <span class="text-muted fw-normal">(optional, shared with {{ org.name }})</span></label>
+                    <input type="text" name="reason" id="pause-reason" class="form-control" maxlength="500" value="{{ form.reason|default:'' }}" placeholder="e.g. Recovering from a knee injury">
+                </div>
+            </div>
+            <p class="small text-muted mt-2 mb-3" id="pause-summary" aria-live="polite"></p>
+            <button type="submit" class="btn btn-dark btn-sm">Pause my membership</button>
+        </form>
+        {% elif leaving_request %}
+        <p class="small text-muted mb-0">You've told {{ org.name }} you're stopping, so pausing isn't available.</p>
+        {% else %}
+        <p class="small text-muted mb-0">{{ org.name }} doesn't offer pausing online. To take a break, contact them{% if org.email %} at <a href="mailto:{{ org.email }}">{{ org.email }}</a>{% endif %}.</p>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+<div class="card border-0 shadow-sm mb-4" id="cancel">
+    <div class="card-header bg-white border-bottom py-3"><h2 class="h6 mb-0"><i class="bi bi-door-open me-1"></i> Cancel your membership</h2></div>
+    <div class="card-body">
+        {% if leaving_request %}
+        <p class="small text-muted mb-0"><i class="bi bi-check-circle me-1"></i> We've let {{ org.name }} know you're stopping. They'll be in touch, and your account hasn't changed yet.</p>
+        {% else %}
+        <p class="small text-muted mb-3">Let {{ org.name }} know you're stopping. They'll follow up with you before anything changes on your account{% if can_pause %}. Only need a break? <a href="#pause">Pause instead</a> and keep your place{% endif %}.</p>
+        <form method="post" action="{% url 'portal_stop_training' token=member.token %}"
+              data-confirm="Let {{ org.name }} know you're cancelling your membership?{% if can_pause %} You could pause instead and keep your place in your classes.{% endif %}"
+              data-confirm-button="Cancel my membership" data-confirm-tone="danger">
+            {% csrf_token %}
+            <div class="mb-2">
+                <textarea name="reason" class="form-control form-control-sm" rows="2" placeholder="Reason (optional)"></textarea>
+            </div>
+            <button type="submit" class="btn btn-outline-danger btn-sm">Cancel my membership</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+{% if past_pauses %}
+<p class="small text-muted mb-1">Past pauses</p>
+<ul class="small text-muted">
+    {% for p in past_pauses %}<li>{{ p.starts_on|date:"j M Y" }} to {{ p.ends_on|date:"j M Y" }}{% if p.ended_early_at %} (ended early){% endif %}</li>{% endfor %}
+</ul>
+{% endif %}
+
+{% if can_pause %}
+<script>
+(function () {
+    var start = document.getElementById('pause-start'), weeks = document.getElementById('pause-weeks'),
+        out = document.getElementById('pause-summary');
+    function update() {
+        if (!start.value || !weeks.value) { out.textContent = ''; return; }
+        var d = new Date(start.value + 'T12:00:00'); d.setDate(d.getDate() + 7 * parseInt(weeks.value, 10));
+        out.textContent = 'You’d be back on ' + d.toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long'}) + '.';
+    }
+    start.addEventListener('change', update); weeks.addEventListener('change', update); update();
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -3,8 +3,9 @@
 {% block page_title %}My details{% endblock %}
 {% block bar_title %}My details{% endblock %}
 {% block page_subtitle %}<p class="p-subtitle">{{ account.email }}</p>{% endblock %}
+{% block header_right %}{% include "network/_people_switcher.html" %}{% endblock %}
 {% block content %}
-<p class="p-lead">Fill these in once. When you join a club, its form starts with the details that club asks for, so you don't need to type them again.</p>
+<p class="p-lead">Fill these in once. When you join a club, its form starts with the details that club asks for, so you don't need to type them again. Looking after someone, such as your child? Add them with <a href="{% url 'network_person_add' %}">Add someone</a>, then apply for them to join clubs too.</p>
 {% for error in errors %}
 <div class="p-banner is-error" role="alert"><i class="bi bi-exclamation-circle-fill"></i><span>{{ error }}</span></div>
 {% endfor %}

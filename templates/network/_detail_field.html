@@ -1,0 +1,8 @@
+<div class="{% if f.wide %}col-12{% else %}col-sm-6{% endif %}">
+    <label class="form-label" for="d-{{ f.name }}">{{ f.label }}</label>
+    {% if f.name == 'medical_info' %}
+    <textarea name="{{ f.name }}" id="d-{{ f.name }}" rows="3" class="form-control">{{ f.value }}</textarea>
+    {% else %}
+    <input type="{{ f.type }}" name="{{ f.name }}" id="d-{{ f.name }}" value="{{ f.value }}" class="form-control" autocomplete="{{ f.autocomplete }}"{% if f.placeholder %} placeholder="{{ f.placeholder }}"{% endif %}{% if f.list %} list="{{ f.list }}"{% endif %}>
+    {% endif %}
+</div>

@@ -1,0 +1,15 @@
+{% extends 'checkin/kiosk_base.html' %}
+{% block content %}
+<div class="text-center py-5">
+    {% if result.ok %}
+    <div class="mb-3" style="font-size:6rem;line-height:1;color:#16a34a;"><i class="bi bi-check-circle-fill"></i></div>
+    {% else %}
+    <div class="mb-3" style="font-size:6rem;line-height:1;color:#f59e0b;"><i class="bi bi-exclamation-circle-fill"></i></div>
+    {% endif %}
+    <h1 class="k-title">{{ result.message }}</h1>
+    <a href="{% url 'kiosk_home' token=kiosk.token %}" class="k-btn d-inline-block text-decoration-none mt-3">Done</a>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>setTimeout(function () { location.href = '{% url "kiosk_home" token=kiosk.token %}'; }, {% if result.ok %}4000{% else %}8000{% endif %});</script>
+{% endblock %}

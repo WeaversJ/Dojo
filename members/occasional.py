@@ -100,7 +100,8 @@ def send_win_backs(org, today):
         return 0
     newest = today - timedelta(days=days)
     oldest = newest - timedelta(days=WIN_BACK_WINDOW_DAYS)
-    lapsed = (_members(org).exclude(leaving_requests__status='pending')
+    from .pauses import paused_on
+    lapsed = (_members(org).exclude(leaving_requests__status='pending').exclude(pk__in=paused_on(today))
               .annotate(last_seen=Max('attendance__session__date', filter=Q(attendance__present=True)))
               .filter(last_seen__lte=newest, last_seen__gt=oldest))
     sent = 0

@@ -79,6 +79,7 @@ INSTALLED_APPS = [
     'mailer',
     'jobs',
     'network',
+    'checkin',
     'django_htmx',
     'auditlog',
 ]

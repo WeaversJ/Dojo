@@ -6,6 +6,7 @@
     {{ member.name }}
     {% if member.is_active %}
     <span class="badge bg-success-subtle text-success ms-2" style="font-size: 0.6rem; vertical-align: middle;">Active</span>
+    {% if pause_now %}<span class="badge bg-secondary-subtle text-secondary ms-1" style="font-size: 0.6rem; vertical-align: middle;">Paused</span>{% endif %}
     {% else %}
     <span class="badge bg-secondary-subtle text-secondary ms-2" style="font-size: 0.6rem; vertical-align: middle;">Inactive</span>
     {% endif %}
@@ -19,6 +20,11 @@
     <a href="{% url 'member_edit' org_slug=org.slug pk=member.pk %}" class="btn btn-dark btn-sm">
         <i class="bi bi-pencil me-1"></i> Edit
     </a>
+    {% if 'self_check_in' in org.enabled_features and member.is_active %}{% if org_membership.role == 'org_admin' or user.is_superuser %}
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#pinModal">
+        <i class="bi bi-grid-3x3-gap me-1"></i> Check-in PIN{% if member.check_in_pin %} <i class="bi bi-check2 text-success"></i>{% endif %}
+    </button>
+    {% endif %}{% endif %}
     {% if 'member_portal' in org.enabled_features %}
     <a href="{% url 'member_portal' token=member.token %}" target="_blank" class="btn btn-outline-secondary btn-sm"
        title="Open their member portal directly, without a magic-link email — handy for testing or support">
@@ -94,6 +100,32 @@
     </div>
 </div>
 {% endif %}
+
+{% if 'self_check_in' in org.enabled_features and member.is_active %}{% if org_membership.role == 'org_admin' or user.is_superuser %}
+<div class="modal fade" id="pinModal" tabindex="-1" aria-labelledby="pinModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title" id="pinModalTitle">Check-in PIN</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+            <div class="modal-body">
+                <p class="small text-muted">{% if member.check_in_pin %}{{ member.name }} has a PIN. Set a new one to replace it.{% else %}{{ member.name }} hasn't set a PIN.{% endif %} They type it at the club's kiosk after tapping their name. Members can also set their own in their portal.</p>
+                <form method="post" action="{% url 'member_check_in_pin' org_slug=org.slug pk=member.pk %}" class="d-flex gap-2">
+                    {% csrf_token %}
+                    <input type="text" name="pin" class="form-control form-control-sm" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="4 digits" autocomplete="off" required aria-label="New PIN">
+                    <button type="submit" class="btn btn-dark btn-sm text-nowrap">Set PIN</button>
+                </form>
+                {% if member.check_in_pin %}
+                <form method="post" action="{% url 'member_check_in_pin' org_slug=org.slug pk=member.pk %}" class="mt-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="clear">
+                    <button type="submit" class="btn btn-link btn-sm text-danger p-0">Clear their PIN</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}{% endif %}
 
 {# One area of the member's record at a time. Actions on a tab bring you back to it (#overview, #grades, …). #}
 <ul class="nav nav-tabs member-tabs dojo-tabs mb-0" role="tablist">

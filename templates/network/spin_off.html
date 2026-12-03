@@ -1,0 +1,64 @@
+{% extends 'network/base.html' %}
+{% block title %}{{ person.name }}'s own account · My details · Dojo{% endblock %}
+{% block page_title %}{{ person.first_name }}'s own account{% endblock %}
+{% block bar_title %}My details{% endblock %}
+{% block header_right %}{% include "network/_people_switcher.html" %}{% endblock %}
+{% block content %}
+<p class="p-lead">Move {{ person.name }} off your account onto their own, so they can sign in, book and manage their training themselves.</p>
+{% for error in errors %}
+<div class="p-banner is-error" role="alert"><i class="bi bi-exclamation-circle-fill"></i><span>{{ error }}</span></div>
+{% endfor %}
+<div class="portal-grid p-dash">
+    <section class="p-group">
+        <div class="p-section"><h2>What moves to their account</h2></div>
+        <div class="card"><div class="card-body">
+            <ul class="list-unstyled ps-0 mb-0 d-grid gap-2">
+                {% for m in moving.memberships %}
+                <li><i class="bi bi-check2-circle text-success me-1"></i><strong>{{ m.organisation.name }}</strong> membership{% if m.billing_policy %}, on {{ m.billing_policy.name }}{% endif %}, with their bookings and grades</li>
+                {% endfor %}
+                {% for a in moving.applications %}
+                <li><i class="bi bi-hourglass-split text-warning me-1"></i>Their application to <strong>{{ a.organisation.name }}</strong></li>
+                {% endfor %}
+                {% if not moving.memberships and not moving.applications %}
+                <li class="p-caption">They haven't joined any clubs yet.</li>
+                {% endif %}
+                <li><i class="bi bi-person-vcard me-1 text-secondary"></i>Their details: date of birth, pronouns, medical information{% if not person.own_contact %}, and a copy of your address, phone and emergency contacts{% else %} and their own contact details{% endif %}</li>
+                {% if favourites %}<li><i class="bi bi-heart me-1 text-secondary"></i>A copy of your favourite clubs: {{ favourites|join:", " }}</li>{% endif %}
+            </ul>
+        </div></div>
+    </section>
+    <section class="p-group">
+        <div class="p-section"><h2>What stays the same</h2></div>
+        <div class="card"><div class="card-body">
+            <ul class="list-unstyled ps-0 mb-0 d-grid gap-2">
+                <li><i class="bi bi-shield-check me-1 text-secondary"></i>You're still {{ person.first_name }}'s parent or guardian at {% if moving.clubs %}{% for c in moving.clubs %}{% if not forloop.first %}{% if forloop.last %} and {% else %}, {% endif %}{% endif %}{{ c.name }}{% endfor %}{% else %}any club they've joined{% endif %}.</li>
+                <li><i class="bi bi-people me-1 text-secondary"></i>Clubs keep any family link between you, so family plans and discounts carry on.</li>
+                <li><i class="bi bi-arrow-left-right me-1 text-secondary"></i>{{ person.first_name }} comes off your account, so you'll no longer apply for them or update their details here.</li>
+            </ul>
+        </div></div>
+    </section>
+</div>
+
+<form method="post" class="card mt-4" id="spinOffForm"
+      data-confirm="Create {{ person.first_name }}'s own account? This can't be undone. {{ person.first_name }}{% if moving.clubs %}, with everything at {% for c in moving.clubs %}{% if not forloop.first %}{% if forloop.last %} and {% else %}, {% endif %}{% endif %}{{ c.name }}{% endfor %},{% endif %} will move off your account for good. You'll stay their parent or guardian at their clubs."
+      data-confirm-button="Yes, create {{ person.first_name }}'s account" data-confirm-tone="danger">
+    {% csrf_token %}
+    <div class="card-body">
+        {% if age is not None and age < min_age %}
+        <p class="mb-0">{{ person.first_name }} needs to be {{ min_age }} or over to have their own Dojo account. Until then, keep managing their training from yours.</p>
+        {% else %}
+        <label class="form-label fw-semibold" for="so-email">{{ person.first_name }}'s email</label>
+        <input type="email" name="email" id="so-email" value="{{ email }}" class="form-control mb-1" style="max-width: 26rem;" required autocomplete="off">
+        <div class="p-caption mb-3">They'll sign in with this. We'll email it a link to choose their password.</div>
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" name="confirm" value="1" id="so-confirm" required>
+            <label class="form-check-label" for="so-confirm">Move {{ person.first_name }} and their memberships to their own account. This can't be undone from here.</label>
+        </div>
+        <div class="d-flex flex-wrap gap-2 justify-content-end">
+            <a class="btn btn-outline-secondary" href="{% url 'network_person' pk=person.pk %}">Cancel</a>
+            <button type="submit" class="btn btn-dark">Create {{ person.first_name }}'s account</button>
+        </div>
+        {% endif %}
+    </div>
+</form>
+{% endblock %}

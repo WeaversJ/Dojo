@@ -68,6 +68,11 @@ FEATURES = (
         default=True,
     ),
     Feature(
+        'self_check_in', 'Self check-in',
+        'Members check themselves in on a kiosk tablet with a PIN, or by scanning the QR code in their member portal.',
+        default=False,
+    ),
+    Feature(
         'waiting_lists', 'Class capacity & waiting lists',
         'A maximum size for each class, with a waiting list once it is full.',
         default=True,

@@ -22,7 +22,9 @@ MIN_USUAL = 2   # sessions in a usual 4 weeks before a drop counts
 def _rows(org, today):
     from classes.models import Attendance
     from .models import Member
+    from .pauses import paused_on
     members = list(Member.objects.filter(organisation=org, is_active=True, archived_at__isnull=True)
+                   .exclude(pk__in=paused_on(today))   # taking a break: not expected
                    .prefetch_related('enrolments__assigned_class', 'leaving_requests', 'guardians')
                    .select_related('billing_policy'))
     recent_from = today - timedelta(days=RECENT_DAYS)

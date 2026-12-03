@@ -700,6 +700,8 @@ class OrgSettingsView(OrgAdminMixin, View):
                                             'use this to find you in the Dojo club finder.'),
         ('website', 'Website', 'window', 'Show your live timetable on your own website and on your Dojo club page, so '
                                          'people can see when you train and ask to try a class.'),
+        ('check_in', 'Check-in', 'qr-code-scan', 'Let members check themselves in at a tablet by your door, with a PIN '
+                                                 'or the QR code from their member portal.'),
         ('appearance', 'Appearance', 'palette', 'Colours and logo for your club\'s Dojo.'),
         ('features', 'Features', 'toggles', 'Switch off anything your club doesn\'t use and it disappears from Dojo. '
                                             'Nothing is deleted: switch a feature back on and its data is still there.'),
@@ -775,12 +777,24 @@ class OrgSettingsView(OrgAdminMixin, View):
             'finder_applications': recent.filter(source=MemberApplication.Source.FINDER).count(),
         }
 
+    def _check_in_context(self):
+        if not self.org.has_feature('self_check_in'):
+            return {}
+        from checkin.views import settings_context
+        return settings_context(self.request, self.org)
+
     def _context(self):
+        from classes.waitlist import OFFER_MINUTES_CHOICES as WAITLIST_OFFER_CHOICES
+        from classes.waitlist import offer_minutes as waitlist_offer_minutes
+        from classes.waitlist import offer_text as waitlist_offer_text
         from .features import feature_rows
         from .optional_fields import field_groups
         return {
+            'waitlist_offer_choices': [(m, waitlist_offer_text(m)) for m in WAITLIST_OFFER_CHOICES],
+            'waitlist_offer_minutes': waitlist_offer_minutes(self.org),
             'settings_sections': [section for section in self.SECTIONS
-                                  if section[0] != 'payments' or self.org.has_feature('billing')],
+                                  if (section[0] != 'payments' or self.org.has_feature('billing'))
+                                  and (section[0] != 'check_in' or self.org.has_feature('self_check_in'))],
             'version': get_version_info(),
             'org_url': self.request.build_absolute_uri(reverse('org_dashboard', kwargs={'org_slug': self.org.slug})),
             'org_url_display': self.request.get_host() + reverse('org_dashboard', kwargs={'org_slug': self.org.slug}),
@@ -800,6 +814,7 @@ class OrgSettingsView(OrgAdminMixin, View):
             **self._email_context(),
             **self._payments_context(),
             **self._website_context(),
+            **self._check_in_context(),
             'staff_without_two_factor': (
                 OrganisationMember.objects.filter(organisation=self.org, user__two_factor__isnull=True)
                 .select_related('user').order_by('user__first_name', 'user__username')
@@ -848,6 +863,15 @@ class OrgSettingsView(OrgAdminMixin, View):
                 else:
                     messages.error(request, f'The booking cut-off must be between 0 and '
                                             f'{Organisation.MAX_BOOKING_CUTOFF_HOURS} hours, so it wasn\'t changed.')
+            pause_weeks = request.POST.get('max_pause_weeks')
+            if pause_weeks is not None:
+                try:
+                    weeks = int(pause_weeks)
+                except ValueError:
+                    weeks = 0
+                self.org.settings = {**(self.org.settings or {}),
+                                     'max_pause_weeks': weeks if weeks in Organisation.MAX_PAUSE_WEEKS_CHOICES else 0}
+                update_fields.append('settings')
             reminder_hours = request.POST.get('session_reminder_hours')
             if reminder_hours is not None:
                 try:

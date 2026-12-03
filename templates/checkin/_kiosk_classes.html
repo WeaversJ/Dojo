@@ -1,0 +1,14 @@
+{% if sessions %}
+<div class="d-grid gap-3">
+    {% for s in sessions %}
+    <a class="k-tile" href="{% url 'kiosk_class' token=kiosk.token session_pk=s.session.pk %}">
+        <i class="bi bi-people-fill"></i>
+        <span class="flex-grow-1">{{ s.label }}<span class="k-tile-sub">{{ s.count }} on the register · tap to use your PIN</span></span>
+        <i class="bi bi-chevron-right text-secondary"></i>
+    </a>
+    {% endfor %}
+</div>
+{% else %}
+<div class="k-tile" style="pointer-events:none;"><i class="bi bi-clock"></i>
+    <span>No classes are open for check-in right now<span class="k-tile-sub">Check-in opens shortly before each class starts.</span></span></div>
+{% endif %}

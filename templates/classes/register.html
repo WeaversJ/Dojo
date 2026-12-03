@@ -30,6 +30,7 @@
 
         <form method="post" id="register-form">
             {% csrf_token %}
+            <input type="hidden" name="opened_at" value="{{ opened_at }}">
             <div class="card border-0 shadow-sm mb-3">
                 <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
                     <h6 class="mb-0">Attendance
@@ -103,6 +104,11 @@
                                         </button>
                                         {% endif %}
                                         {% include 'classes/_contacts_button.html' with contacts=cm.member.contacts prefix='emg' pk=cm.member.pk %}
+                                        {% if cm.check_in %}{% with check=cm.check_in %}
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle d-flex align-items-center gap-1" style="font-size:0.65rem;" title="Checked themselves in">
+                                            <i class="bi bi-{% if check.check_in_method == 'qr' %}qr-code{% else %}grid-3x3-gap{% endif %}"></i> Checked in {{ check.checked_in_at|time:"H:i" }}
+                                        </span>
+                                        {% endwith %}{% endif %}
                                         {% if cm.member.pk in unsigned_waiver_ids %}
                                         <span class="badge bg-danger d-flex align-items-center gap-1" style="font-size:0.65rem;">
                                             <i class="bi bi-exclamation-triangle-fill"></i> No waiver
@@ -316,6 +322,24 @@
                 <span class="text-muted small" id="present-count"></span>
             </div>
         </form>
+
+        {% if session_waitlist %}
+        <div class="card border-0 shadow-sm mt-4">
+            <div class="card-header bg-white border-bottom py-3">
+                <h6 class="mb-0">Waiting list <span class="text-muted fw-normal small">· {{ session_waitlist|length }} for a place</span></h6>
+            </div>
+            <ol class="list-group list-group-flush list-group-numbered">
+                {% for w in session_waitlist %}
+                <li class="list-group-item d-flex justify-content-between align-items-center small">
+                    <span class="ms-2 me-auto">{{ w.member.name }}</span>
+                    {% if w.status == 'offered' %}<span class="badge bg-success-subtle text-success">Offered a place until {{ w.offer_expires_at|date:"H:i" }}</span>
+                    {% else %}<span class="text-muted">Joined {{ w.joined_at|date:"j M H:i" }}</span>{% endif %}
+                </li>
+                {% endfor %}
+            </ol>
+            <div class="card-body py-2 small text-muted">When a place comes free, the next person is emailed and it's held for them while they decide.</div>
+        </div>
+        {% endif %}
 
     </div>
 </div>

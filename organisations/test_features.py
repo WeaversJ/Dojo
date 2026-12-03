@@ -83,6 +83,9 @@ class SwitchedOffRoutesTests(FeatureTestBase):
             'member_portal': [('get', reverse('member_portal', kwargs={'token': token})),
                               ('post', self.url('member_send_welcome', pk=self.member.pk))],
             'waiting_lists': [('post', self.url('class_waiting_remove', pk=self.cls.pk, member_pk=self.member.pk))],
+            'self_check_in': [('post', self.url('kiosk_add')),
+                              ('post', self.url('member_check_in_pin', pk=self.member.pk)),
+                              ('get', reverse('portal_check_in', kwargs={'token': token}))],
         }
 
     def test_every_feature_has_routes_here(self):
@@ -271,13 +274,13 @@ class UpgradeBackfillTests(TestCase):
         migration.switch_on_existing_features(apps, None)
 
         org.refresh_from_db()
-        self.assertEqual(org.enabled_features, set(FEATURES_BY_KEY) - {'gradings', 'syllabus'})
+        self.assertEqual(org.enabled_features, set(FEATURES_BY_KEY) - {'gradings', 'syllabus', 'self_check_in'})
 
     def test_backfill_covers_every_feature_that_existed(self):
         from importlib import import_module
         migration = import_module('organisations.migrations.0009_organisation_features')
         # A feature added later must not be switched on for existing clubs by this
         # migration; it gets its own default. This pins the list at introduction.
-        added_since = {'gradings', 'syllabus'}
+        added_since = {'gradings', 'syllabus', 'self_check_in'}
         retired_since = {'online_payments'}  # now Settings → Payments → Card online
         self.assertEqual(set(migration.EXISTING_FEATURES) - retired_since, set(FEATURES_BY_KEY) - added_since)

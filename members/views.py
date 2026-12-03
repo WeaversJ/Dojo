@@ -28,6 +28,10 @@ class MemberListView(OrgAdminMixin, ListView):
         elif show == 'leaving':
             from .models import MemberLeavingRequest
             qs = qs.filter(leaving_requests__status=MemberLeavingRequest.Status.PENDING).distinct()
+        elif show == 'paused':
+            from .pauses import paused_on
+            from django.utils import timezone
+            qs = qs.filter(is_active=True, pk__in=paused_on(timezone.localdate()))
         else:
             qs = qs.filter(is_active=True)
         from datetime import date, timedelta
@@ -47,7 +51,13 @@ class MemberListView(OrgAdminMixin, ListView):
                 template__in=required
             ).values_list('member_id', flat=True)
             qs = qs.exclude(pk__in=signed_ids)
-        return qs
+        # Taking a break: shown on their row.
+        from django.db.models import OuterRef, Subquery
+        from django.utils import timezone
+        from .models import MembershipPause
+        now = timezone.localdate()
+        return qs.annotate(paused_until=Subquery(
+            MembershipPause.objects.filter(member=OuterRef('pk'), starts_on__lte=now, ends_on__gte=now).values('ends_on')[:1]))
 
     def get_template_names(self):
         if self.request.htmx:
@@ -62,6 +72,10 @@ class MemberListView(OrgAdminMixin, ListView):
         context['leaving_count'] = MemberLeavingRequest.objects.filter(
             member__organisation=self.org, status=MemberLeavingRequest.Status.PENDING
         ).count()
+        from django.utils import timezone
+        from .pauses import paused_on
+        context['paused_count'] = Member.objects.filter(organisation=self.org, is_active=True,
+                                                        pk__in=paused_on(timezone.localdate())).count()
         context['bulk_email_members'] = self.request.session.pop('bulk_email_members', None)
         context['bulk_invoice_members'] = self.request.session.pop('bulk_invoice_members', None)
         if context['bulk_email_members']:
@@ -581,6 +595,36 @@ class MemberArchiveView(OrgAdminMixin, View):
         return redirect('member_detail', org_slug=self.org.slug, pk=member.pk)
 
 
+class MemberPauseView(OrgAdminMixin, View):
+    """Staff pause a member (any length, from today or a later date), or end their pause."""
+    def post(self, request, org_slug, pk):
+        from datetime import date as date_cls
+        from . import pauses
+        from .models import MembershipPause
+        member = get_object_or_404(Member, pk=pk, organisation=self.org)
+        back = redirect('member_detail', org_slug=self.org.slug, pk=member.pk)
+        if request.POST.get('action') == 'end':
+            pause = pauses.end(member, MembershipPause.EndedBy.STAFF)
+            if pause is not None:
+                messages.success(request, f'{member.name}\'s planned pause is called off.' if pause.pk is None
+                                 else f'{member.name}\'s pause has ended. They\'re back on their classes\' registers from today.')
+            return back
+        try:
+            starts_on = date_cls.fromisoformat(request.POST.get('starts_on', ''))
+            ends_on = date_cls.fromisoformat(request.POST.get('ends_on', ''))
+        except ValueError:
+            messages.error(request, 'Choose when the pause starts and ends.')
+            return back
+        try:
+            pause = pauses.start(member, starts_on, reason=request.POST.get('reason', ''), by=request.user, ends_on=ends_on)
+        except pauses.PauseError as e:
+            messages.error(request, str(e))
+            return back
+        messages.success(request, f'{member.name} is paused from {pause.starts_on:%d %b} to {pause.ends_on:%d %b %Y}. '
+                                  f'They keep their place in their classes, but aren\'t on registers or invoiced until then.')
+        return back
+
+
 class ResolveLeavingRequestView(OrgAdminMixin, View):
     """Staff action on a member's self-reported "stop training" request from the portal — either archive them or dismiss the request."""
     def post(self, request, org_slug, pk, request_pk):
@@ -748,6 +792,26 @@ class ApplicationListView(OrgAdminMixin, View):
 class ApproveApplicationView(OrgAdminMixin, View):
     required_feature = 'applications'
 
+    def _link_family(self, member):
+        """
+        People who applied from the same Dojo account (a parent and their children) are a family at
+        the club: link the new member with the account's other members here. Returns those relatives.
+        """
+        if not member.account_id:
+            return []
+        from .family import family_group, link
+        relatives = list(Member.objects.filter(organisation=self.org, account_id=member.account_id, is_active=True)
+                         .exclude(pk=member.pk).order_by('pk'))
+        if not relatives:
+            return []
+        anchor = next((m for m in relatives if family_group(m) is not None), relatives[0])
+        if family_group(member) is None:
+            link(anchor, member)
+        for other in relatives:
+            if other.pk != anchor.pk and family_group(other) is None:
+                link(anchor, other)
+        return relatives
+
     def post(self, request, org_slug, pk):
         from django.utils import timezone
         from .models import MemberApplication
@@ -757,6 +821,8 @@ class ApproveApplicationView(OrgAdminMixin, View):
             account=app.account,   # applied from a Dojo account: the membership shows up there
             account_role=(('' if not app.account_id else
                            Member.AccountRole.HOLDER if app.for_account_holder else Member.AccountRole.DEPENDANT)),
+            # Someone on the parent's account (their child): later edits in My details reach this record.
+            account_person=app.account_person if app.account_id and not app.for_account_holder else None,
             name=app.name,
             first_name=app.first_name,
             surname=app.surname,
@@ -827,7 +893,11 @@ class ApproveApplicationView(OrgAdminMixin, View):
                 except Exception:
                     pass  # Don't block approval if PDF stamping fails
 
-        messages.success(request, f'{member.name} approved and added as a member.')
+        approved = f'{member.name} approved and added as a member.'
+        family = self._link_family(member)
+        if family:
+            approved += f' Linked as a family with {", ".join(m.name for m in family)}, as they applied from the same Dojo account.'
+        messages.success(request, approved)
         if self.org.has_feature('member_portal'):
             # The member is already added, so a failed welcome email mustn't turn this into an error page.
             from .emails import send_welcome_email
@@ -913,10 +983,18 @@ class MemberExportView(OrgAdminMixin, View):
 class MemberImportView(OrgAdminMixin, View):
     template_name = 'members/import.html'
 
-    EXPECTED_HEADERS = ['name', 'date_of_birth', 'email', 'phone', 'joined_date', 'notes']
-
     def get(self, request, org_slug):
+        if request.GET.get('template'):
+            from dojo.csv_import import template_response
+            return template_response('members', self.template_headers())
         return self._render(request)
+
+    def template_headers(self):
+        """The columns this import reads, leaving out fields the club has switched off."""
+        return ['name'] + [
+            name for name in ('date_of_birth', 'email', 'phone', 'joined_date')
+            if name == 'email' or self.org.has_field(name)
+        ]
 
     def _render(self, request, preview=None, errors=None, raw_csv=None):
         from django.shortcuts import render

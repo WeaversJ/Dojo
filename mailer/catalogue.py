@@ -182,6 +182,29 @@ We'll be in touch if anything changes. Sorry for any inconvenience.
         example={'class_name': 'Juniors', 'session_date': 'Tuesday 3 November 2026'},
     ),
     EmailType(
+        'session_place_offered', 'Session place offered',
+        'When a place frees up on a full session and the next member on its waiting list is offered it.',
+        'A place is free: {class_name} on {session_date} ({club_name})',
+        """{greeting},
+
+Good news! A place has come free in **{class_name}** at {club_name}, and {first_name} is next on the waiting list.
+
+{booking_box}
+
+We're holding it until **{offer_expires}**. Accept it to book the place, or decline so it goes to the next person waiting. If we don't hear from you by then, it's offered to them.
+
+{portal_button}
+
+Thanks,
+**{club_name}**""",
+        fields=(('class_name', 'The class'), ('session_date', 'The session\'s date, e.g. "Tuesday 3 November 2026"'),
+                ('offer_expires', 'When the offer runs out, e.g. "18:30 on Tuesday 3 November"')),
+        blocks=(('booking_box', 'Highlighted box with the class, date and time'),
+                ('portal_button', 'Button to accept or decline in the member portal')),
+        example={'class_name': 'Juniors', 'session_date': 'Tuesday 3 November 2026',
+                 'offer_expires': '18:30 on Tuesday 3 November', 'portal_link': 'https://example.com/p/…'},
+    ),
+    EmailType(
         'waiting_list_place', 'Waiting list place', 'When a member is moved off a class waiting list.',
         'A place has opened up: {class_name} ({club_name})',
         """{greeting},

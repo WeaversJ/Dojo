@@ -1,0 +1,207 @@
+{% extends 'network/base.html' %}
+{% block title %}Join {{ org.name }} · Dojo{% endblock %}
+{% block page_title %}Join {{ org.name }}{% endblock %}
+{% block page_subtitle %}<p class="p-subtitle">{{ names|join:", " }}</p>{% endblock %}
+{% block bar_title %}Join {{ org.name }}{% endblock %}
+{% block extra_head %}
+<style>
+    .n-steps { display: flex; gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; font-size: .875rem; font-weight: 600; color: #6b7280; }
+    .n-steps li { display: flex; align-items: center; gap: .375rem; }
+    .n-steps li + li::before { content: ''; width: 1.5rem; height: 1px; background: #d1d5db; margin-right: .125rem; }
+    .n-steps .n-step-num { width: 1.5rem; height: 1.5rem; border-radius: 50%; display: inline-grid; place-items: center; background: #e5e7eb; color: #374151; font-size: .75rem; }
+    .n-steps li.current { color: #111827; }
+    .n-steps li.current .n-step-num { background: var(--p-brand); color: #fff; }
+    .n-applicant .card-header { display: flex; align-items: center; gap: .5rem; background: #fff; }
+    .n-applicant h2 { font-size: 1.0625rem; font-weight: 700; margin: 0; }
+    .n-applicant h3 { font-size: .8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; margin: 1.25rem 0 .5rem; }
+    .n-applicant h3:first-child { margin-top: 0; }
+    .n-guardian { background: #f8fafc; border-radius: 10px; padding: .625rem .875rem; font-size: .875rem; }
+    .sig-canvas { border: 2px dashed #cbd5e1; border-radius: 8px; background: #fff; cursor: crosshair; touch-action: none; display: block; width: 100%; }
+    .sig-canvas.signed { border-color: #22c55e; border-style: solid; }
+</style>
+{% endblock %}
+{% block content %}
+{% if waivers %}
+<ol class="n-steps" aria-label="Steps">
+    <li class="current" data-step-marker="1"><span class="n-step-num">1</span> Check details</li>
+    <li data-step-marker="2"><span class="n-step-num">2</span> Sign {{ org.name }}'s documents</li>
+</ol>
+{% endif %}
+{% for error in errors %}
+<div class="p-banner is-error" role="alert"><i class="bi bi-exclamation-circle-fill"></i><span>{{ error }}</span></div>
+{% endfor %}
+<form method="post" id="joinForm" novalidate>
+    {% csrf_token %}
+    {% for key in who %}<input type="hidden" name="who" value="{{ key }}">{% endfor %}
+    {% if trial_class %}<input type="hidden" name="trial_class" value="{{ trial_class.pk }}">{% endif %}
+    {% if source %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
+    <input type="hidden" name="signature_data" id="signatureData">
+    <datalist id="pronoun-options">{% for p in pronoun_suggestions %}<option value="{{ p }}">{% endfor %}</datalist>
+
+    {# ── Step 1: each person's details, as this club asks for them ── #}
+    <div data-step="1"{% if show_waiver %} hidden{% endif %}>
+        <p class="p-lead">Check {% if cards|length > 1 %}everyone's{% else %}the{% endif %} details {{ org.name }} asks for. They're filled in from your account; anything you change here is saved there too.{% if trial_class %} {% if cards|length > 1 %}Each application asks{% else %}The application asks{% endif %} to try {{ trial_class.name }} first.{% endif %}</p>
+        {% for card in cards %}
+        <section class="card n-applicant mb-4" aria-labelledby="{{ card.prefix }}title">
+            <div class="card-header py-3">
+                <i class="bi bi-person-circle text-secondary"></i>
+                <h2 id="{{ card.prefix }}title">{{ card.applicant.name }}{% if card.applicant.key == 'me' %} <span class="p-caption fw-normal">(you)</span>{% endif %}</h2>
+                <span class="ms-auto p-caption">{{ forloop.counter }} of {{ cards|length }}</span>
+            </div>
+            <div class="card-body">
+                {% for section in card.sections %}
+                <h3>{{ section.title }}</h3>
+                <div class="row g-3">
+                    {% for f in section.fields %}
+                    <div class="{% if f.wide %}col-12{% else %}col-sm-6{% endif %}">
+                        <label class="form-label small fw-semibold" for="{{ f.id }}">{{ f.label }}{% if f.required %} <span class="text-danger">*</span>{% endif %}</label>
+                        {% if f.textarea %}
+                        <textarea name="{{ f.name }}" id="{{ f.id }}" rows="2" class="form-control">{{ f.value }}</textarea>
+                        {% else %}
+                        <input type="{{ f.type }}" name="{{ f.name }}" id="{{ f.id }}" value="{{ f.value }}" class="form-control"{% if f.required %} required{% endif %}{% if f.list %} list="{{ f.list }}"{% endif %} autocomplete="off">
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endfor %}
+                {% if card.guardian %}
+                <h3>Parent or guardian</h3>
+                <div class="n-guardian"><i class="bi bi-shield-check me-1 text-secondary"></i>You: {{ card.guardian.guardian_name }}{% if card.guardian.guardian_email %} · {{ card.guardian.guardian_email }}{% endif %}{% if card.guardian.guardian_phone %} · {{ card.guardian.guardian_phone }}{% endif %}</div>
+                {% endif %}
+                {% if card.questions %}
+                <h3>{{ org.name }}'s questions</h3>
+                <div class="row g-3">
+                    {% for q in card.questions %}
+                    {% if q.is_bool %}
+                    <div class="col-12"><div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="{{ q.key }}" id="{{ q.key }}" {% if q.checked %}checked{% endif %}>
+                        <label class="form-check-label small" for="{{ q.key }}">{{ q.field.name }}</label>
+                    </div></div>
+                    {% else %}
+                    <div class="col-sm-6"><label class="form-label small fw-semibold">{{ q.field.name }}</label>{{ q.html }}</div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+                <h3>Anything else?</h3>
+                <textarea name="{{ card.prefix }}notes" rows="2" class="form-control" placeholder="Previous experience, questions for the club…">{{ card.notes }}</textarea>
+            </div>
+        </section>
+        {% endfor %}
+
+        {% if ask_promo %}
+        <div class="card mb-4"><div class="card-body">
+            {% for offer in intro_offers %}<div class="p-banner mb-2" role="note"><i class="bi bi-gift-fill"></i><span><strong>Intro offer:</strong> {{ offer.offer_text }}. Use code <span class="font-monospace fw-semibold">{{ offer.code }}</span>.</span></div>{% endfor %}
+            <label class="form-label small fw-semibold" for="promoCode">Promo code <span class="text-muted fw-normal">(optional)</span></label>
+            <input type="text" name="promo_code" id="promoCode" class="form-control text-uppercase" maxlength="30" value="{{ promo_code }}" style="max-width:16rem;" autocomplete="off">
+            <div class="form-text">Used for each person's application, and applied when {{ org.name }} approves them.</div>
+        </div></div>
+        {% elif promo_code %}<input type="hidden" name="promo_code" value="{{ promo_code }}">{% endif %}
+
+        <div class="d-flex flex-wrap gap-2 justify-content-end">
+            <a class="btn btn-outline-secondary" href="{% url 'network_club' slug=org.slug %}#join">Back</a>
+            {% if waivers %}
+            <button type="button" class="btn btn-dark" data-next-step>Continue to {{ org.name }}'s documents</button>
+            {% else %}
+            <button type="submit" class="btn btn-dark">Send {{ cards|length }} application{{ cards|length|pluralize }}</button>
+            {% endif %}
+        </div>
+    </div>
+
+    {# ── Step 2: the club's documents, signed once by the parent for everyone ── #}
+    {% if waivers %}
+    <div data-step="2"{% if not show_waiver %} hidden{% endif %}>
+        <div class="card mb-4" id="waiverCard">
+            <div class="card-header bg-white py-3">
+                <h2 class="h6 mb-0">{{ org.name }}'s rules and waiver</h2>
+                <p class="text-muted small mb-0 mt-1">Read each document, tick to agree, then sign once for {{ names|join:", " }}. You're signing as {% if cards|length > 1 %}each member, or as their parent or guardian{% else %}the member, or as their parent or guardian{% endif %}.</p>
+            </div>
+            <div class="card-body">
+                {% for waiver in waivers %}
+                <div class="mb-4 {% if not forloop.last %}pb-4 border-bottom{% endif %}">
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                        <span class="fw-semibold small">{{ waiver.name }}</span>
+                        {% if waiver.is_required %}<span class="badge bg-danger-subtle text-danger" style="font-size:0.65rem;">Required</span>
+                        {% else %}<span class="badge bg-secondary-subtle text-secondary" style="font-size:0.65rem;">Optional</span>{% endif %}
+                    </div>
+                    {% if waiver.description %}<p class="text-muted small mb-2">{{ waiver.description }}</p>{% endif %}
+                    <details class="mb-2">
+                        <summary class="small text-primary" style="cursor:pointer;">Read it here</summary>
+                        <iframe src="{{ waiver.file.url }}" title="{{ waiver.name }}" class="w-100 border rounded mt-2" style="height:420px;" loading="lazy"></iframe>
+                    </details>
+                    <a href="{{ waiver.file.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary mb-2"><i class="bi bi-file-pdf me-1"></i> Open or download the PDF</a>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="agree_{{ waiver.pk }}" value="1" id="agree{{ waiver.pk }}"
+                               {% if waiver.pk|stringformat:"s" in agreed %}checked{% endif %}{% if waiver.is_required %} required{% endif %}>
+                        <label class="form-check-label small" for="agree{{ waiver.pk }}">I've read {{ waiver.name }} and agree to it{% if cards|length > 1 %} for everyone applying{% endif %}</label>
+                    </div>
+                </div>
+                {% endfor %}
+                <div class="mt-2 pt-3 border-top">
+                    <label class="form-label small fw-semibold" for="signerName">Full name of the person signing <span class="text-danger">*</span></label>
+                    <input type="text" name="signer_name" id="signerName" class="form-control mb-3" value="{{ signer_name }}" autocomplete="name">
+                    <label class="form-label small fw-semibold">Your signature <span class="text-danger">*</span></label>
+                    <p class="text-muted small mb-2">Draw your signature below using your mouse or finger.{% if errors %} Please sign again.{% endif %}</p>
+                    <canvas id="sigCanvas" class="sig-canvas" height="150"></canvas>
+                    <div class="d-flex align-items-center gap-3 mt-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="clearSig"><i class="bi bi-eraser me-1"></i> Clear</button>
+                        <span class="small" id="sigStatus" style="color:#94a3b8;">Not yet signed</span>
+                    </div>
+                    <p class="text-muted small mt-3 mb-0">Your name, signature, the date and time and your IP address are recorded with a signed copy of each document, for each person.</p>
+                </div>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 justify-content-end">
+            <button type="button" class="btn btn-outline-secondary" data-prev-step>Back to details</button>
+            <button type="submit" class="btn btn-dark">Send {{ cards|length }} application{{ cards|length|pluralize }}</button>
+        </div>
+    </div>
+    {% endif %}
+</form>
+<p class="p-caption text-center mt-3">{{ org.name }} reviews each application. Once approved, {% if cards|length > 1 %}they're linked as a family at {{ org.name }} and {% endif %}show up in your Dojo account.</p>
+
+<script>
+(function () {
+    var form = document.getElementById('joinForm');
+    var step1 = form.querySelector('[data-step="1"]'), step2 = form.querySelector('[data-step="2"]');
+    function show(n) {
+        step1.hidden = n !== 1;
+        if (step2) step2.hidden = n !== 2;
+        document.querySelectorAll('[data-step-marker]').forEach(function (m) { m.classList.toggle('current', m.dataset.stepMarker === String(n)); });
+        window.scrollTo({top: 0, behavior: 'smooth'});
+        if (n === 2) sizeCanvas();
+    }
+    var next = form.querySelector('[data-next-step]'), prev = form.querySelector('[data-prev-step]');
+    if (next) next.addEventListener('click', function () {
+        // Everyone's required details first (their first name), before the documents.
+        var missing = Array.prototype.find.call(step1.querySelectorAll('[required]'), function (f) { return !f.checkValidity(); });
+        if (missing) { missing.reportValidity(); return; }
+        show(2);
+    });
+    if (prev) prev.addEventListener('click', function () { show(1); });
+
+    var canvas = document.getElementById('sigCanvas');
+    function sizeCanvas() {}
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d'), sigData = document.getElementById('signatureData'),
+        status = document.getElementById('sigStatus'), drawing = false, hasSig = false;
+    function pen() { ctx.strokeStyle = '#1E3A5F'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; }
+    sizeCanvas = function () { if (canvas.parentElement.clientWidth && !hasSig) { canvas.width = canvas.parentElement.clientWidth; pen(); } };
+    sizeCanvas();
+    function pos(e) { var r = canvas.getBoundingClientRect(), s = e.touches ? e.touches[0] : e; return {x: s.clientX - r.left, y: s.clientY - r.top}; }
+    function signed() { if (!hasSig) { hasSig = true; canvas.classList.add('signed'); status.textContent = '✓ Signed'; status.style.color = '#16a34a'; } }
+    function start(e) { e.preventDefault(); drawing = true; var p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }
+    function move(e) { if (!drawing) return; e.preventDefault(); var p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); signed(); }
+    function stop() { drawing = false; }
+    canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move);
+    canvas.addEventListener('mouseup', stop); canvas.addEventListener('mouseleave', stop);
+    canvas.addEventListener('touchstart', start, {passive: false}); canvas.addEventListener('touchmove', move, {passive: false});
+    canvas.addEventListener('touchend', stop);
+    document.getElementById('clearSig').addEventListener('click', function () {
+        ctx.clearRect(0, 0, canvas.width, canvas.height); hasSig = false; canvas.classList.remove('signed');
+        status.textContent = 'Not yet signed'; status.style.color = '#94a3b8'; sigData.value = '';
+    });
+    form.addEventListener('submit', function () { if (hasSig) sigData.value = canvas.toDataURL('image/png'); });
+})();
+</script>
+{% endblock %}
