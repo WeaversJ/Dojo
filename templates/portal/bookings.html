@@ -104,6 +104,30 @@
                 <span class="badge bg-warning-subtle text-warning-emphasis">Awaiting payment</span>
                 {% elif e.booked %}
                 <span class="badge bg-success-subtle text-success">Booked</span>
+                {% elif e.wait and e.wait.status == 'offered' %}
+                <form method="post" action="{% url 'portal_booking_action' token=member.token %}" class="text-end">
+                    {% csrf_token %}
+                    <input type="hidden" name="session_id" value="{{ e.session.pk }}">
+                    <span class="badge bg-success-subtle text-success d-block mb-1">Place offered until {{ e.wait.offer_expires_at|date:"H:i" }}</span>
+                    <button type="submit" name="action" value="accept_offer" class="btn btn-sm btn-success">Accept</button>
+                    <button type="submit" name="action" value="decline_offer" class="btn btn-sm btn-link text-muted px-1">Decline</button>
+                </form>
+                {% elif e.wait %}
+                <form method="post" action="{% url 'portal_booking_action' token=member.token %}" class="text-end">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="leave_waitlist">
+                    <input type="hidden" name="session_id" value="{{ e.session.pk }}">
+                    <span class="badge bg-info-subtle text-info-emphasis d-block mb-1">Waiting list: number {{ e.wait.place }}</span>
+                    <button type="submit" class="btn btn-sm btn-link text-muted p-0">Leave the waiting list</button>
+                </form>
+                {% elif e.full and waitlists_on %}
+                <form method="post" action="{% url 'portal_booking_action' token=member.token %}" class="text-end">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="join_waitlist">
+                    <input type="hidden" name="session_id" value="{{ e.session.pk }}">
+                    <span class="small text-muted d-block">Full</span>
+                    <button type="submit" class="btn btn-sm btn-outline-dark">Join waiting list</button>
+                </form>
                 {% elif e.full %}
                 <span class="small text-muted">Full</span>
                 {% elif e.over_limit and bundle.on %}

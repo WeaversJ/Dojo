@@ -20,6 +20,16 @@
         Required if you offer class booking with Billing switched on. A member who hasn't chosen a plan can't enrol on a whole class;
         to book a single session they pay this price through Stripe first, and the booking is confirmed once the payment clears.
     </div>
+    {% if 'waiting_lists' in org.enabled_features %}
+    <hr class="my-4">
+    <h6 class="mb-1">Waiting list offers</h6>
+    <p class="form-text mt-0">When a full session has a place come free, the next member on its waiting list is emailed and the place is held for them for this long (never past when booking closes). Offers made between 9pm and 8am are held from 8am, so nobody misses one overnight. If they don't accept in time, it's offered to the next person.</p>
+    <select name="waitlist_offer_minutes" class="form-select form-select-sm" style="max-width:220px;" aria-label="How long an offered place is held">
+        {% for minutes, label in waitlist_offer_choices %}
+        <option value="{{ minutes }}"{% if minutes == waitlist_offer_minutes %} selected{% endif %}>Hold it for {{ label }}</option>
+        {% endfor %}
+    </select>
+    {% endif %}
     <hr class="my-4">
     <h6 class="mb-1">Pausing membership</h6>
     <p class="form-text mt-0">Members can pause from their portal for up to this long, starting today or a date they choose. While paused they keep their place in their classes but aren't on registers, sent reminders or invoiced. Booking or enrolling on a class ends the pause early. You can pause anyone from their member page, for as long as you like.</p>

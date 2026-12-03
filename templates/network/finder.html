@@ -1,5 +1,14 @@
 {% extends 'network/base.html' %}
-{% block title %}Find a martial arts club · Dojo{% endblock %}
+{% block title %}Find a martial arts club near you | Dojo{% endblock %}
+{% block robots %}index, follow{% endblock %}
+{% block meta %}
+    <meta name="description" content="Find judo, karate, BJJ, taekwondo and other martial arts clubs near you. See where they train, their timetables and reviews, and apply to join online.">
+    <link rel="canonical" href="{{ canonical_url }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Dojo">
+    <meta property="og:title" content="Find a martial arts club near you">
+    <meta property="og:url" content="{{ canonical_url }}">
+{% endblock %}
 {% block page_title %}Find a club{% endblock %}
 {% block bar_title %}Find a club{% endblock %}
 {% block page_subtitle %}<p class="p-subtitle">Martial arts clubs on Dojo near you</p>{% endblock %}
@@ -84,6 +93,32 @@
         <div class="card" id="n-list" aria-live="polite"></div>
     </div>
 </div>
+
+{% if directory %}
+{# Every listed club as plain links, in the page's HTML: for people browsing, and for search and AI crawlers, which don't run the search above. #}
+<section class="mt-5" id="all-clubs" aria-labelledby="all-clubs-title">
+    <div class="p-section"><h2 id="all-clubs-title">All clubs on Dojo</h2></div>
+    <div class="card"><div class="card-body n-directory">
+        {% for place, clubs in directory %}
+        <div class="n-directory-place">
+            <h3>{{ place }}</h3>
+            <ul>
+                {% for club in clubs %}
+                <li><a href="{% url 'network_club' slug=club.slug %}">{{ club.name }}</a>{% if club.discipline_labels %} <span class="p-caption">· {{ club.discipline_labels|join:", " }}</span>{% endif %}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endfor %}
+    </div></div>
+</section>
+<style>
+    .n-directory { columns: 22rem auto; column-gap: 2rem; }
+    .n-directory-place { break-inside: avoid; margin-bottom: 1rem; }
+    .n-directory h3 { font-size: .8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--p-label-2); margin: 0 0 .375rem; }
+    .portal .n-directory ul { list-style: none; padding: 0; margin: 0; }
+    .n-directory li { padding: .125rem 0; }
+</style>
+{% endif %}
 
 {{ maps_key|json_script:"n-maps-key" }}
 {{ maps_map_id|json_script:"n-map-id" }}

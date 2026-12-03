@@ -776,9 +776,14 @@ class OrgSettingsView(OrgAdminMixin, View):
         }
 
     def _context(self):
+        from classes.waitlist import OFFER_MINUTES_CHOICES as WAITLIST_OFFER_CHOICES
+        from classes.waitlist import offer_minutes as waitlist_offer_minutes
+        from classes.waitlist import offer_text as waitlist_offer_text
         from .features import feature_rows
         from .optional_fields import field_groups
         return {
+            'waitlist_offer_choices': [(m, waitlist_offer_text(m)) for m in WAITLIST_OFFER_CHOICES],
+            'waitlist_offer_minutes': waitlist_offer_minutes(self.org),
             'settings_sections': [section for section in self.SECTIONS
                                   if section[0] != 'payments' or self.org.has_feature('billing')],
             'version': get_version_info(),

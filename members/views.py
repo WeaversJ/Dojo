@@ -787,6 +787,26 @@ class ApplicationListView(OrgAdminMixin, View):
 class ApproveApplicationView(OrgAdminMixin, View):
     required_feature = 'applications'
 
+    def _link_family(self, member):
+        """
+        People who applied from the same Dojo account (a parent and their children) are a family at
+        the club: link the new member with the account's other members here. Returns those relatives.
+        """
+        if not member.account_id:
+            return []
+        from .family import family_group, link
+        relatives = list(Member.objects.filter(organisation=self.org, account_id=member.account_id, is_active=True)
+                         .exclude(pk=member.pk).order_by('pk'))
+        if not relatives:
+            return []
+        anchor = next((m for m in relatives if family_group(m) is not None), relatives[0])
+        if family_group(member) is None:
+            link(anchor, member)
+        for other in relatives:
+            if other.pk != anchor.pk and family_group(other) is None:
+                link(anchor, other)
+        return relatives
+
     def post(self, request, org_slug, pk):
         from django.utils import timezone
         from .models import MemberApplication
@@ -796,6 +816,8 @@ class ApproveApplicationView(OrgAdminMixin, View):
             account=app.account,   # applied from a Dojo account: the membership shows up there
             account_role=(('' if not app.account_id else
                            Member.AccountRole.HOLDER if app.for_account_holder else Member.AccountRole.DEPENDANT)),
+            # Someone on the parent's account (their child): later edits in My details reach this record.
+            account_person=app.account_person if app.account_id and not app.for_account_holder else None,
             name=app.name,
             first_name=app.first_name,
             surname=app.surname,
@@ -866,7 +888,11 @@ class ApproveApplicationView(OrgAdminMixin, View):
                 except Exception:
                     pass  # Don't block approval if PDF stamping fails
 
-        messages.success(request, f'{member.name} approved and added as a member.')
+        approved = f'{member.name} approved and added as a member.'
+        family = self._link_family(member)
+        if family:
+            approved += f' Linked as a family with {", ".join(m.name for m in family)}, as they applied from the same Dojo account.'
+        messages.success(request, approved)
         if self.org.has_feature('member_portal'):
             # The member is already added, so a failed welcome email mustn't turn this into an error page.
             from .emails import send_welcome_email
@@ -952,10 +978,18 @@ class MemberExportView(OrgAdminMixin, View):
 class MemberImportView(OrgAdminMixin, View):
     template_name = 'members/import.html'
 
-    EXPECTED_HEADERS = ['name', 'date_of_birth', 'email', 'phone', 'joined_date', 'notes']
-
     def get(self, request, org_slug):
+        if request.GET.get('template'):
+            from dojo.csv_import import template_response
+            return template_response('members', self.template_headers())
         return self._render(request)
+
+    def template_headers(self):
+        """The columns this import reads, leaving out fields the club has switched off."""
+        return ['name'] + [
+            name for name in ('date_of_birth', 'email', 'phone', 'joined_date')
+            if name == 'email' or self.org.has_field(name)
+        ]
 
     def _render(self, request, preview=None, errors=None, raw_csv=None):
         from django.shortcuts import render
