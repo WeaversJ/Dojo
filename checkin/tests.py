@@ -57,11 +57,8 @@ class CheckInTestBase(TestCase):
         return self.client.post(self.kiosk_url('kiosk_pin', session_pk=(session or self.session).pk,
                                                member_pk=(member or self.abby).pk), {'pin': pin})
 
-    def scan(self, code, session=None):
-        data = {'code': code}
-        if session:
-            data['session'] = session.pk
-        return self.client.post(self.kiosk_url('kiosk_scan'), data).json()
+    def scan(self, code):
+        return self.client.post(self.kiosk_url('kiosk_scan'), {'code': code}).json()
 
     def present(self, member=None, session=None):
         return Attendance.objects.filter(session=session or self.session, member=member or self.abby, present=True).first()
@@ -84,6 +81,8 @@ class KioskPinTests(CheckInTestBase):
     def test_tap_class_then_name_then_pin(self):
         home = self.client.get(self.kiosk_url('kiosk_home')).content.decode()
         self.assertIn('Juniors, 18:30–19:30', home)
+        self.assertIn('id="scanVideo"', home)   # the camera's always on for QR codes
+        self.assertIn('Juniors', self.client.get(self.kiosk_url('kiosk_home') + '?classes=1').content.decode())
         names = self.client.get(self.kiosk_url('kiosk_class', session_pk=self.session.pk)).content.decode()
         self.assertIn('Abby T.', names)
         self.assertNotIn('Thornton', names)   # first name and initial only, on a shared screen
@@ -137,18 +136,19 @@ class QrTests(CheckInTestBase):
         self.assertEqual(self.scan(rules.qr_code(stranger))['outcome'], 'bad_code')
         self.assertIsNone(self.present())
 
-    def test_choosing_between_two_classes_on_now(self):
+    def test_on_two_classes_it_picks_the_one_starting_nearest_now_without_asking(self):
         seniors = Class.objects.create(organisation=self.org, name='Seniors', is_active=True,
-                                       schedule=[{'day': TODAY.weekday(), 'time': '18:40', 'end': '20:00'}])
+                                       schedule=[{'day': TODAY.weekday(), 'time': '19:15', 'end': '20:30'}])
         later = Session.objects.create(assigned_class=seniors, date=TODAY)
         ClassMember.objects.create(member=self.abby, assigned_class=seniors, auto_enrol=True)
         code = rules.qr_code(self.abby)
+        self.now.return_value = at(18, 50)    # Juniors from 18:30 or Seniors from 19:15: Juniors is nearer
         result = self.scan(code)
-        self.assertEqual(result['outcome'], 'choose')
-        self.assertEqual([s['label'] for s in result['sessions']], ['Juniors, 18:30–19:30', 'Seniors, 18:40–20:00'])
-        self.assertEqual(self.scan(code, session=later)['outcome'], 'ok')
+        self.assertEqual((result['outcome'], result['class']), ('ok', 'Juniors, 18:30–19:30'))
+        self.now.return_value = at(19, 10)    # a second scan for the next class
+        self.assertEqual(self.scan(code)['class'], 'Seniors, 19:15–20:30')
         self.assertTrue(self.present(session=later))
-        self.assertIsNone(self.present())
+        self.assertEqual(self.scan(code)['outcome'], 'already')
 
 
 class BlockTests(CheckInTestBase):

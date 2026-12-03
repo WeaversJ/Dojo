@@ -8,7 +8,7 @@
         <div class="p-section"><h2>Your check-in code</h2></div>
         <div class="card">
             <div class="card-body text-center">
-                <p class="p-caption mb-3">At {{ org.name }}, tap <strong>Scan my QR code</strong> on the kiosk and hold this up to its camera. Turn your screen brightness up if it doesn't read.</p>
+                <p class="p-caption mb-3">At {{ org.name }}, hold this up to the kiosk's camera and you're checked in. No need to tap anything. Turn your screen brightness up if it doesn't read.</p>
                 <div id="qrBox" class="d-inline-block p-2 bg-white rounded-3" style="max-width:280px;width:100%;" aria-label="Your check-in QR code">{{ qr_svg|safe }}</div>
                 <p class="p-caption mt-2 mb-0">{{ member.name }} · the code refreshes itself every few minutes</p>
             </div>

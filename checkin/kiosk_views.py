@@ -32,10 +32,14 @@ class KioskMixin:
 
 
 class KioskHomeView(KioskMixin, View):
+    """The camera's always on, so members just hold up their QR code; or they tap their class and name."""
     def get(self, request, token):
-        sessions = rules.sessions_open(self.org)
-        return self.render(request, 'checkin/kiosk_home.html', sessions=[
-            {'session': s, 'label': rules.session_label(s), 'count': len(rules.expected(s))} for s in sessions])
+        sessions = [{'session': s, 'label': rules.session_label(s), 'count': len(rules.expected(s))}
+                    for s in rules.sessions_open(self.org)]
+        if request.GET.get('classes') == '1':
+            # The page refreshes its list of classes without reloading, so the camera keeps running.
+            return self.render(request, 'checkin/_kiosk_classes.html', sessions=sessions)
+        return self.render(request, 'checkin/kiosk_home.html', sessions=sessions)
 
 
 class KioskClassView(KioskMixin, View):
@@ -76,11 +80,8 @@ class KioskPinView(KioskMixin, View):
 
 
 class KioskScanView(KioskMixin, View):
-    """A QR code read by the kiosk's camera: check in, or ask which class (then post again with `session`)."""
+    """A QR code read by the kiosk's camera: checks them straight in."""
 
     def post(self, request, token):
-        session = None
-        if request.POST.get('session', '').isdigit():
-            session = self._session(int(request.POST['session']))
-        result = rules.check_in_by_code(self.org, request.POST.get('code', ''), session)
+        result = rules.check_in_by_code(self.org, request.POST.get('code', ''))
         return JsonResponse(result.as_json())

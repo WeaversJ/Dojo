@@ -27,7 +27,7 @@
 
 <hr class="my-4">
 <h6 class="mb-1">Kiosks</h6>
-<p class="form-text mt-0">Open a kiosk's link on a tablet by your door and leave it there. It doesn't need anyone signed in and can only check members in: it shows the classes open now, then members tap their name and type their PIN, or scan the QR code from their member portal with the tablet's front camera. Remove a kiosk to stop its link working.</p>
+<p class="form-text mt-0">Open a kiosk's link on a tablet by your door and leave it there. It doesn't need anyone signed in and can only check members in: its front camera is always on, so members just hold up the QR code from their member portal and they're checked in; or they tap their class, their name and type their PIN. Remove a kiosk to stop its link working.</p>
 {% if not check_in_secure %}
 <div class="alert alert-warning small py-2"><i class="bi bi-camera-video-off me-1"></i> Tablets only let a page use the camera over a secure (https) link, so QR scanning needs Dojo served over https. PINs work either way.</div>
 {% endif %}

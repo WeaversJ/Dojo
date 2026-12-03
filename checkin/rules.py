@@ -37,11 +37,11 @@ def _now():
 
 class CheckInResult:
     """What happened, for the kiosk to show."""
-    OK, ALREADY, CHOOSE, NONE, BLOCKED, BAD_PIN, LOCKED, NO_PIN, BAD_CODE = (
-        'ok', 'already', 'choose', 'none', 'blocked', 'bad_pin', 'locked', 'no_pin', 'bad_code')
+    OK, ALREADY, NONE, BLOCKED, BAD_PIN, LOCKED, NO_PIN, BAD_CODE = (
+        'ok', 'already', 'none', 'blocked', 'bad_pin', 'locked', 'no_pin', 'bad_code')
 
-    def __init__(self, outcome, message, member=None, session=None, sessions=()):
-        self.outcome, self.message, self.member, self.session, self.sessions = outcome, message, member, session, list(sessions)
+    def __init__(self, outcome, message, member=None, session=None):
+        self.outcome, self.message, self.member, self.session = outcome, message, member, session
 
     @property
     def ok(self):
@@ -50,7 +50,7 @@ class CheckInResult:
     def as_json(self):
         return {'outcome': self.outcome, 'ok': self.ok, 'message': self.message,
                 'name': first_name(self.member) if self.member else '',
-                'sessions': [{'id': s.pk, 'label': session_label(s)} for s in self.sessions]}
+                'class': session_label(self.session) if self.session else ''}
 
 
 # ── Settings ───────────────────────────────────────────────────────────────
@@ -98,6 +98,12 @@ def window(session):
     return starts - timedelta(minutes=opens_minutes(session.assigned_class.organisation)), ends
 
 
+def starts_at(session):
+    """When the session starts (from its class's schedule), or the start of its day if it has no time."""
+    entry = _entry(session)
+    return _at(session.date, entry.get('time')) or timezone.make_aware(datetime.combine(session.date, time.min))
+
+
 def sessions_open(org, now=None):
     """Today's sessions open for check-in now, in start order."""
     from classes.models import Session
@@ -111,7 +117,7 @@ def sessions_open(org, now=None):
         opens, closes = window(session)
         if opens <= now < closes:
             result.append(session)
-    return sorted(result, key=lambda s: (window(s)[0] + timedelta(minutes=opens_minutes(org)), s.assigned_class.name))
+    return sorted(result, key=lambda s: (starts_at(s), s.assigned_class.name))
 
 
 def expected(session):
@@ -179,8 +185,9 @@ def block(member):
 
 def check_in(member, method, session=None, now=None):
     """
-    Check `member` in (method: Attendance.CheckInMethod) to `session`, or to the one session they're
-    on the register for now. Returns a CheckInResult.
+    Check `member` in (method: Attendance.CheckInMethod) to `session`, or else to the session they're
+    on the register for now. On two or more (back-to-back classes), it's the one they haven't checked
+    in to that starts nearest now, so a QR code never needs a choice. Returns a CheckInResult.
     """
     from classes.models import Attendance
     now = now or _now()
@@ -195,13 +202,9 @@ def check_in(member, method, session=None, now=None):
                                                  f'soon. Please see a coach.', member)
     elif len(options) > 1:
         undecided = [s for s in options if not Attendance.objects.filter(session=s, member=member, present=True).exists()]
-        if len(undecided) == 1:
-            session = undecided[0]
-        elif not undecided:
+        if not undecided:
             return CheckInResult(CheckInResult.ALREADY, f'You\'re already checked in, {name}.', member)
-        else:
-            return CheckInResult(CheckInResult.CHOOSE, f'Hi {name}, which class are you here for?', member,
-                                 sessions=undecided)
+        session = min(undecided, key=lambda s: abs((starts_at(s) - now).total_seconds()))
     else:
         session = options[0]
     reason = block(member)
