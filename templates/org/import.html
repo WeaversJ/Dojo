@@ -61,6 +61,7 @@
             <div class="card-header bg-white border-bottom py-3"><h6 class="mb-0">{% if planned %}Try a different file{% else %}Upload a CSV{% endif %}</h6></div>
             <div class="card-body">
                 <p class="small text-muted">{{ importer.intro }}</p>
+                <p class="small text-muted">Not sure of the layout? <a href="{% url 'org_import_template' org_slug=org.slug kind=importer.key %}" download>Download the template</a>: a CSV with the column headings filled in. Add a row for each record, save it as CSV, and upload it here.</p>
                 <form method="post" enctype="multipart/form-data">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="preview">
@@ -80,7 +81,10 @@
 
     <div class="col-lg-5">
         <div class="card">
-            <div class="card-header bg-white border-bottom py-3"><h6 class="mb-0">Columns</h6></div>
+            <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center gap-2">
+                <h6 class="mb-0">Columns</h6>
+                <a href="{% url 'org_import_template' org_slug=org.slug kind=importer.key %}" class="btn btn-outline-secondary btn-sm" download><i class="bi bi-download me-1"></i> Download template</a>
+            </div>
             <ul class="list-group list-group-flush">
                 {% for name, required, help in importer.columns %}
                 <li class="list-group-item small">
