@@ -853,15 +853,14 @@ class OrgSettingsView(OrgAdminMixin, View):
                 else:
                     messages.error(request, f'The booking cut-off must be between 0 and '
                                             f'{Organisation.MAX_BOOKING_CUTOFF_HOURS} hours, so it wasn\'t changed.')
-            offer_minutes = request.POST.get('waitlist_offer_minutes')
-            if offer_minutes is not None:
-                from classes.waitlist import DEFAULT_OFFER_MINUTES, OFFER_MINUTES_CHOICES
+            pause_weeks = request.POST.get('max_pause_weeks')
+            if pause_weeks is not None:
                 try:
-                    minutes = int(offer_minutes)
+                    weeks = int(pause_weeks)
                 except ValueError:
-                    minutes = DEFAULT_OFFER_MINUTES
-                self.org.settings = {**(self.org.settings or {}), 'waitlist_offer_minutes':
-                                     minutes if minutes in OFFER_MINUTES_CHOICES else DEFAULT_OFFER_MINUTES}
+                    weeks = 0
+                self.org.settings = {**(self.org.settings or {}),
+                                     'max_pause_weeks': weeks if weeks in Organisation.MAX_PAUSE_WEEKS_CHOICES else 0}
                 update_fields.append('settings')
             reminder_hours = request.POST.get('session_reminder_hours')
             if reminder_hours is not None:

@@ -24,7 +24,9 @@ def _expected(session, window_opened, scope):
         session=session, status=SessionBooking.Status.CONFIRMED, created_at__lte=window_opened).select_related('member')}
     if scope == 'everyone':
         away = set(SessionAbsence.objects.filter(session=session).values_list('member_id', flat=True))
+        from members.pauses import paused_on
         members |= {cm.member for cm in ClassMember.objects.filter(assigned_class=session.assigned_class, auto_enrol=True)
+                    .exclude(member_id__in=paused_on(session.date))
                     .select_related('member') if cm.member_id not in away}
     already = set(SessionReminder.objects.filter(session=session).values_list('member_id', flat=True))
     return [m for m in members if m.is_active and m.session_reminders and m.pk not in already]

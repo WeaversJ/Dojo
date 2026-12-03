@@ -265,8 +265,9 @@ def class_limit_message(member, cls):
 
 def session_headcount(session):
     """People expected at a session: everyone auto-enrolled, plus single-session bookings from anyone else."""
+    from members.pauses import paused_on
     auto = set(ClassMember.objects.filter(assigned_class=session.assigned_class, auto_enrol=True)
-               .values_list('member_id', flat=True))
+               .exclude(member_id__in=paused_on(session.date)).values_list('member_id', flat=True))
     auto -= set(SessionAbsence.objects.filter(session=session).values_list('member_id', flat=True))
     booked = set(SessionBooking.objects.filter(session=session).values_list('member_id', flat=True))
     return len(auto | booked)

@@ -13,7 +13,7 @@ from billing.payments import pay_token, stripe_keys
 from billing.payments import settings_for as payments_settings_for
 from dojo.mixins import require_features
 
-from .models import Member, MemberLeavingRequest
+from .models import Member, MemberLeavingRequest, MembershipPause
 
 
 def _portal_member(token, *features):
@@ -126,9 +126,13 @@ def _up_next(member, limit=3):
     booked = {row['session'].pk for row in rows}
     enrolled = ClassMember.objects.filter(member=member, auto_enrol=True).values_list('assigned_class_id', flat=True)
     absent = set(SessionAbsence.objects.filter(member=member, session__date__gte=today).values_list('session_id', flat=True))
+    from .pauses import live
+    pause = live(member)
     for s in (Session.objects.filter(assigned_class_id__in=list(enrolled), is_cancelled=False,
                                      date__gte=today, date__lte=horizon)
               .exclude(pk__in=absent | booked).select_related('assigned_class')):
+        if pause and pause.starts_on <= s.date <= pause.ends_on:
+            continue   # paused: not expected
         rows.append({'session': s, 'kind': 'enrolled', 'pending': False})
     for row in rows:
         row['start'] = booking.session_start(row['session'])
@@ -180,6 +184,7 @@ class PortalView(View):
             'outstanding_total': sum(inv.amount for inv in outstanding),
             'credit_total': sum((inv.available_credit for inv in invoices), Decimal('0')),
             'leaving_request': leaving_request,
+            **_pause_context(member),
             'session_counts': member.session_counts(),
             'up_next': _up_next(member),
             'bundle_left': _bundle_left(member),
@@ -224,6 +229,7 @@ class PortalMyDetailsView(View):
             'documents': member.documents.order_by('-uploaded_at') if org.has_feature('documents') else [],
             'document_categories': _document_categories(),
             'leaving_request': leaving_request,
+            **_pause_context(member),
             'account_holder': _account_holder(member),
         })
 
@@ -412,6 +418,14 @@ class PortalBookingView(View):
         quota = booking.Quota(member, today)
         bookable = [cls for cls in classes if not cls.ineligible_reason(member)]
 
+        # Taking a break: their classes' sessions in the pause show as paused, and booking back on ends it.
+        from .pauses import live as live_pause
+        pause = live_pause(member)
+        pause_now = bool(pause and pause.starts_on <= today)
+
+        def in_pause(day):
+            return bool(pause and pause.starts_on <= day <= pause.ends_on)
+
         # Whole-class enrolment cards.
         policy = member.billing_policy
         classes_full = bool(policy and policy.limits_classes and len(auto_ids) >= policy.class_limit)
@@ -472,6 +486,8 @@ class PortalBookingView(View):
                 'wait': waiting.get(s.pk),
                 # A bundle: nothing left that can be used on that date. Otherwise the plan's session limit.
                 'over_limit': (not any(b.usable_on(s.date) for b in wallet_bundles)) if on_bundle else not quota.can_add(s),
+                'paused': s.assigned_class_id in auto_ids and in_pause(s.date),
+                'ends_pause': pause_now or in_pause(s.date),
             })
         days = [
             {'date': day, 'iso': day.isoformat(), 'entries': sorted(entries, key=lambda e: (e['time'] or '99', e['cls'].name))}
@@ -481,7 +497,7 @@ class PortalBookingView(View):
         # Each day's colour in the calendar: blue if the member is booked in, otherwise green if any
         # session still has space, red if every session is full, grey if their plan's limit is all that stops them.
         def day_status(entries):
-            if any(e['booked'] or (e['enrolled'] and not e['absent']) for e in entries):
+            if any(e['booked'] or (e['enrolled'] and not e['absent'] and not e['paused']) for e in entries):
                 return 'booked'
             if any(not e['full'] and not e['over_limit'] for e in entries):
                 return 'open'
@@ -503,7 +519,7 @@ class PortalBookingView(View):
                                         date__gte=today, date__lte=horizon) \
                 .select_related('assigned_class__organisation'):
             my_sessions.append({'session': s, 'kind': 'enrolled', 'absent': s.pk in absent_ids,
-                                'can_change': not booking.changes_closed(s)})
+                                'paused': in_pause(s.date), 'can_change': not booking.changes_closed(s)})
         my_sessions.sort(key=lambda row: (row['session'].date, row['session'].assigned_class.name))
         for row in my_sessions:
             row['time'] = booking.session_time_text(row['session'])
@@ -523,9 +539,45 @@ class PortalBookingView(View):
             'days_ahead': self.DAYS_AHEAD,
             'my_enrolments': my_enrolments,
             'my_sessions': my_sessions,
+            'pause': pause, 'pause_now': pause_now, 'pause_warning': _pause_warning(pause, pause_now),
             'session_classes': session_classes,
             'cutoff_hours': org.booking_cutoff_hours,
         })
+
+
+def _pause_context(member):
+    from django.utils import timezone
+    from .pauses import live
+    pause = live(member)
+    return {'pause': pause, 'pause_now': bool(pause and pause.starts_on <= timezone.localdate())}
+
+
+def _day(day):
+    return f'{day.day} {day:%B}'
+
+
+def _pause_warning(pause, pause_now):
+    """The pop-up text before booking back on during (or into) a pause."""
+    if pause is None:
+        return ''
+    if pause_now:
+        return (f'You\'re paused until {_day(pause.ends_on)}. Booking back on ends your pause today: you\'ll be on '
+                f'your classes\' registers again, and back to paying for your plan as usual.')
+    return (f'You\'ve a pause planned from {_day(pause.starts_on)} to {_day(pause.ends_on)}. Booking a session in '
+            f'those dates calls the pause off.')
+
+
+def _ended_pause(request, member, session_date=None):
+    """After booking back on: end the pause it affects, and say so."""
+    from . import pauses
+    pause = pauses.end_for_booking(member, session_date)
+    if pause is None:
+        return
+    if pause.pk is None:
+        messages.info(request, 'Your planned pause has been called off, as you\'ve booked during it.')
+    else:
+        messages.info(request, 'Welcome back! Your pause has ended, so you\'re on the registers for your classes '
+                               'again from today.')
 
 
 class PortalBookingActionView(View):
@@ -539,12 +591,20 @@ class PortalBookingActionView(View):
         from classes.models import Class, Session
 
         action = request.POST.get('action', '')
+        from . import pauses
         try:
+            if action == 'end_pause':
+                # Booking back on to a class they're enrolled in, during their pause.
+                if pauses.end(member, MembershipPause.EndedBy.BOOKING):
+                    messages.success(request, f'Welcome back! Your pause has ended, so you\'re on the registers for '
+                                              f'your classes again from today.')
+                return redirect('portal_bookings', token=token)
             if action in ('enrol', 'leave'):
                 cls = get_object_or_404(Class, pk=request.POST.get('class_id'), organisation=org)
                 if action == 'enrol':
                     booking.enrol(member, cls)
                     messages.success(request, f'You\'re enrolled in {cls.name}. A confirmation email is on its way.')
+                    _ended_pause(request, member)
                 else:
                     booking.cancel_enrolment(member, cls)
                     messages.success(request, f'You\'ve left {cls.name}. A confirmation email is on its way.')
@@ -634,6 +694,7 @@ class PortalBookingActionView(View):
                     messages.success(request, 'The place is yours: you\'re booked in. A confirmation email is on its way.')
                 elif action == 'book':
                     made = booking.book_session(member, session)
+                    _ended_pause(request, member, session.date)
                     if made.is_pending:
                         # No plan: pay for the session first. It's confirmed when Stripe's webhook says it's paid.
                         back = request.build_absolute_uri(reverse('portal_bookings', kwargs={'token': token}))
@@ -651,6 +712,7 @@ class PortalBookingActionView(View):
                 elif action == 'rejoin_session':
                     booking.rejoin_session(member, session)
                     messages.success(request, 'You\'re back on the register for that session. A confirmation email is on its way.')
+                    _ended_pause(request, member, session.date)
                 else:
                     from billing import bundles
                     use = bundles.current_use(member, session)
@@ -749,6 +811,69 @@ class PortalPaymentHistoryView(View):
         })
 
 
+class PortalMembershipView(View):
+    """
+    Your membership: take a break (pause, up to the club's maximum) or cancel. Cancelling lets the
+    club know (a leaving request they follow up); a pause takes effect as chosen, and ends early
+    if the member ends it or books back on.
+    """
+    def _render(self, request, member, form=None):
+        from datetime import timedelta
+        from django.utils import timezone
+        from . import pauses
+        org = member.organisation
+        today = timezone.localdate()
+        pause = pauses.live(member)
+        leaving_request = member.leaving_requests.filter(status=MemberLeavingRequest.Status.PENDING).first()
+        return render(request, 'portal/membership.html', {
+            'active': 'details', 'member': member, 'org': org,
+            'pause': pause, 'pause_now': bool(pause and pause.starts_on <= today),
+            'back_on': pause.ends_on + timedelta(days=1) if pause else None,
+            'kept_bookings': pauses.bookings_during(pause) if pause else [],
+            'can_pause': pauses.can_pause_online(member) and pause is None and leaving_request is None,
+            'week_choices': list(range(1, org.max_pause_weeks + 1)),
+            'today': today, 'latest_start': today + timedelta(days=pauses.MAX_DAYS_AHEAD),
+            'form': form or {'starts_on': today.isoformat(), 'weeks': ''},
+            'leaving_request': leaving_request,
+            'past_pauses': list(member.pauses.filter(ends_on__lt=today)[:3]),
+        })
+
+    def get(self, request, token):
+        return self._render(request, _portal_member(token))
+
+    def post(self, request, token):
+        from datetime import date as date_cls
+        from . import pauses
+        member = _portal_member(token)
+        action = request.POST.get('action')
+        if action == 'end_pause':
+            pause = pauses.end(member, MembershipPause.EndedBy.MEMBER)
+            if pause is not None and pause.pk is None:
+                messages.success(request, 'Your planned pause is called off.')
+            elif pause is not None:
+                messages.success(request, 'Welcome back! Your pause has ended, so you\'re on the registers for your '
+                                          'classes again from today.')
+            return redirect('portal_membership', token=token)
+        if action == 'pause':
+            form = {'starts_on': request.POST.get('starts_on', ''), 'weeks': request.POST.get('weeks', ''),
+                    'reason': request.POST.get('reason', '')}
+            try:
+                starts_on = date_cls.fromisoformat(form['starts_on'])
+                weeks = int(form['weeks'])
+            except ValueError:
+                messages.error(request, 'Choose when your pause starts and how long it lasts.')
+                return self._render(request, member, form)
+            try:
+                pause = pauses.start(member, starts_on, weeks, form['reason'])
+            except pauses.PauseError as e:
+                messages.error(request, str(e))
+                return self._render(request, member, form)
+            messages.success(request, f'Your membership is paused from {_day(pause.starts_on)} to '
+                                      f'{_day(pause.ends_on)}. Your place in your classes is kept.')
+            return redirect('portal_membership', token=token)
+        return redirect('portal_membership', token=token)
+
+
 class RequestStopTrainingView(View):
     """
     Records a member's self-reported intention to stop training. This does
@@ -764,7 +889,7 @@ class RequestStopTrainingView(View):
             "We've let the club know you're planning to stop training — they'll be in touch, "
             "and your account stays as-is until then.",
         )
-        return redirect('portal_my_details', token=token)
+        return redirect('portal_membership', token=token)
 
 
 class PortalSyllabusView(View):

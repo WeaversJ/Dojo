@@ -31,6 +31,15 @@
     </select>
     {% endif %}
     <hr class="my-4">
+    <h6 class="mb-1">Pausing membership</h6>
+    <p class="form-text mt-0">Members can pause from their portal for up to this long, starting today or a date they choose. While paused they keep their place in their classes but aren't on registers, sent reminders or invoiced. Booking or enrolling on a class ends the pause early. You can pause anyone from their member page, for as long as you like.</p>
+    <label class="form-label small fw-semibold" for="max-pause">Longest pause members can choose</label>
+    <select name="max_pause_weeks" id="max-pause" class="form-select form-select-sm" style="max-width:220px;">
+        {% for weeks in org.MAX_PAUSE_WEEKS_CHOICES %}
+        <option value="{{ weeks }}"{% if weeks == org.max_pause_weeks %} selected{% endif %}>{% if weeks %}{{ weeks }} week{{ weeks|pluralize }}{% else %}Members can't pause themselves{% endif %}</option>
+        {% endfor %}
+    </select>
+    <hr class="my-4">
     <h6 class="mb-1">Session reminders</h6>
     <p class="form-text mt-0">An email before each session, with its time and a link to cancel from the member portal. Members can switch them off in their portal.</p>
     <div class="row g-2">

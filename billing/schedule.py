@@ -142,11 +142,14 @@ def create_run(schedule, period, invoice_date, term=None, year=None, month=None)
                                         status=HELD if review else InvoiceRun.Status.SENT,
                                         released_at=None if review else timezone.now())
         already = set(Invoice.objects.filter(organisation=org, period=period).values_list('member_id', flat=True))
+        # Members taking a break (members/pauses.py) aren't invoiced for a period dated in their pause.
+        from members.pauses import paused_on
+        paused = set(paused_on(invoice_date).values_list('member_id', flat=True))
         total = Decimal(0)
         count = 0
         for member in members_for_policy(org, policy):
             # Members still on an old Stripe subscription are already paying through it.
-            if member.pk in already or member.has_active_subscription:
+            if member.pk in already or member.pk in paused or member.has_active_subscription:
                 continue
             calc = calculate_invoice_amount(member, policy, term=term, year=year, month=month)
             if calc['net'] <= 0:

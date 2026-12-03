@@ -28,6 +28,10 @@ class MemberListView(OrgAdminMixin, ListView):
         elif show == 'leaving':
             from .models import MemberLeavingRequest
             qs = qs.filter(leaving_requests__status=MemberLeavingRequest.Status.PENDING).distinct()
+        elif show == 'paused':
+            from .pauses import paused_on
+            from django.utils import timezone
+            qs = qs.filter(is_active=True, pk__in=paused_on(timezone.localdate()))
         else:
             qs = qs.filter(is_active=True)
         from datetime import date, timedelta
@@ -47,7 +51,13 @@ class MemberListView(OrgAdminMixin, ListView):
                 template__in=required
             ).values_list('member_id', flat=True)
             qs = qs.exclude(pk__in=signed_ids)
-        return qs
+        # Taking a break: shown on their row.
+        from django.db.models import OuterRef, Subquery
+        from django.utils import timezone
+        from .models import MembershipPause
+        now = timezone.localdate()
+        return qs.annotate(paused_until=Subquery(
+            MembershipPause.objects.filter(member=OuterRef('pk'), starts_on__lte=now, ends_on__gte=now).values('ends_on')[:1]))
 
     def get_template_names(self):
         if self.request.htmx:
@@ -62,6 +72,10 @@ class MemberListView(OrgAdminMixin, ListView):
         context['leaving_count'] = MemberLeavingRequest.objects.filter(
             member__organisation=self.org, status=MemberLeavingRequest.Status.PENDING
         ).count()
+        from django.utils import timezone
+        from .pauses import paused_on
+        context['paused_count'] = Member.objects.filter(organisation=self.org, is_active=True,
+                                                        pk__in=paused_on(timezone.localdate())).count()
         context['bulk_email_members'] = self.request.session.pop('bulk_email_members', None)
         context['bulk_invoice_members'] = self.request.session.pop('bulk_invoice_members', None)
         if context['bulk_email_members']:
@@ -334,6 +348,11 @@ class MemberDetailView(OrgAdminMixin, DetailView):
         context['leaving_request'] = self.object.leaving_requests.filter(
             status=MemberLeavingRequest.Status.PENDING
         ).first()
+        from django.utils import timezone
+        from . import pauses
+        context['pause'] = pause = pauses.live(self.object)
+        context['pause_now'] = bool(pause and pause.starts_on <= timezone.localdate())
+        context['pause_today'] = timezone.localdate()
         # DojoUK's syllabus (technique sign-offs), shown only when a club switches the
         # Syllabus feature on. This fork's own syllabus checklist is `syllabus_cards` above.
         context['technique_syllabus_cards'] = []
@@ -569,6 +588,36 @@ class MemberArchiveView(OrgAdminMixin, View):
         status = 'reactivated' if member.is_active else 'archived'
         messages.success(request, f'{member.name} {status}.')
         return redirect('member_detail', org_slug=self.org.slug, pk=member.pk)
+
+
+class MemberPauseView(OrgAdminMixin, View):
+    """Staff pause a member (any length, from today or a later date), or end their pause."""
+    def post(self, request, org_slug, pk):
+        from datetime import date as date_cls
+        from . import pauses
+        from .models import MembershipPause
+        member = get_object_or_404(Member, pk=pk, organisation=self.org)
+        back = redirect('member_detail', org_slug=self.org.slug, pk=member.pk)
+        if request.POST.get('action') == 'end':
+            pause = pauses.end(member, MembershipPause.EndedBy.STAFF)
+            if pause is not None:
+                messages.success(request, f'{member.name}\'s planned pause is called off.' if pause.pk is None
+                                 else f'{member.name}\'s pause has ended. They\'re back on their classes\' registers from today.')
+            return back
+        try:
+            starts_on = date_cls.fromisoformat(request.POST.get('starts_on', ''))
+            ends_on = date_cls.fromisoformat(request.POST.get('ends_on', ''))
+        except ValueError:
+            messages.error(request, 'Choose when the pause starts and ends.')
+            return back
+        try:
+            pause = pauses.start(member, starts_on, reason=request.POST.get('reason', ''), by=request.user, ends_on=ends_on)
+        except pauses.PauseError as e:
+            messages.error(request, str(e))
+            return back
+        messages.success(request, f'{member.name} is paused from {pause.starts_on:%d %b} to {pause.ends_on:%d %b %Y}. '
+                                  f'They keep their place in their classes, but aren\'t on registers or invoiced until then.')
+        return back
 
 
 class ResolveLeavingRequestView(OrgAdminMixin, View):
