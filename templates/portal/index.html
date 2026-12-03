@@ -14,6 +14,18 @@
 
 <div class="portal-grid p-dash">
 
+    {% if 'self_check_in' in org.enabled_features %}
+    <section class="p-group span-2">
+        <div class="card">
+            <a href="{% url 'portal_check_in' token=member.token %}" class="p-row has-icon">
+                <span class="p-icon is-green"><i class="bi bi-qr-code"></i></span>
+                <span class="p-row-main"><span class="p-row-title">Check in</span><span class="p-row-sub d-block">Your QR code and PIN for the kiosk at {{ org.name }}</span></span>
+                <i class="bi bi-chevron-right p-chevron"></i>
+            </a>
+        </div>
+    </section>
+    {% endif %}
+
     {# 1. Anything that needs paying comes first. #}
     {% if 'billing' in org.enabled_features %}
     <section class="p-group">

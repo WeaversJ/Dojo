@@ -19,7 +19,9 @@ class SettingsTabsTests(TestCase):
 
     def test_each_section_is_a_tab_with_its_form(self):
         html = self.client.get(self.url).content.decode()
-        keys = [key for key, _, _, _ in OrgSettingsView.SECTIONS]
+        # Check-in's tab shows once the club switches self check-in on.
+        keys = [key for key, _, _, _ in OrgSettingsView.SECTIONS
+                if key != 'check_in' or self.org.has_feature('self_check_in')]
         positions = [html.index(f'data-bs-target="#pane-{key}"') for key in keys]
         self.assertEqual(positions, sorted(positions))  # tabs in the declared order
         for key in keys:

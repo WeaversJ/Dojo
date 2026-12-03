@@ -1,0 +1,31 @@
+{% extends 'checkin/kiosk_base.html' %}
+{% block content %}
+<a href="{% url 'kiosk_home' token=kiosk.token %}" class="k-btn-ghost mb-3"><i class="bi bi-arrow-left"></i> Back</a>
+<h1 class="k-title">{{ label }}</h1>
+<p class="k-lead">Tap your name.</p>
+<input type="search" class="form-control k-search mb-4" id="kFilter" placeholder="Type your name to find it" autocomplete="off" aria-label="Find your name">
+<div class="k-grid" id="kPeople">
+    {% for p in people %}
+    {% if p.present %}
+    <span class="k-person is-in" data-name="{{ p.name|lower }}">{{ p.name }}</span>
+    {% else %}
+    <a class="k-person" data-name="{{ p.name|lower }}" href="{% url 'kiosk_pin' token=kiosk.token session_pk=session.pk member_pk=p.member.pk %}">{{ p.name }}</a>
+    {% endif %}
+    {% empty %}
+    <p class="k-lead">Nobody is on this class's register yet. Please see a coach.</p>
+    {% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+    var input = document.getElementById('kFilter');
+    input.addEventListener('input', function () {
+        var q = input.value.trim().toLowerCase();
+        document.querySelectorAll('#kPeople [data-name]').forEach(function (el) { el.hidden = q && el.dataset.name.indexOf(q) === -1; });
+    });
+    // Back to the start if nobody's using it.
+    setTimeout(function () { location.href = '{% url "kiosk_home" token=kiosk.token %}'; }, 90000);
+})();
+</script>
+{% endblock %}

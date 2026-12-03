@@ -1,0 +1,58 @@
+{% extends 'portal/base.html' %}
+
+{% block title_suffix %} — Check in{% endblock %}
+
+{% block content %}
+<div class="portal-grid p-dash">
+    <section class="p-group">
+        <div class="p-section"><h2>Your check-in code</h2></div>
+        <div class="card">
+            <div class="card-body text-center">
+                <p class="p-caption mb-3">At {{ org.name }}, hold this up to the kiosk's camera and you're checked in. No need to tap anything. Turn your screen brightness up if it doesn't read.</p>
+                <div id="qrBox" class="d-inline-block p-2 bg-white rounded-3" style="max-width:280px;width:100%;" aria-label="Your check-in QR code">{{ qr_svg|safe }}</div>
+                <p class="p-caption mt-2 mb-0">{{ member.name }} · the code refreshes itself every few minutes</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="p-group">
+        <div class="p-section"><h2>Your check-in PIN</h2></div>
+        <div class="card">
+            <div class="card-body">
+                <p class="p-caption">No phone with you? On the kiosk, tap your class, then your name, then type your PIN. {% if has_pin %}You've set one; set a new one below to change it.{% else %}You haven't set one yet.{% endif %}</p>
+                <form method="post" class="row g-2 align-items-end">
+                    {% csrf_token %}
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold" for="pin">{% if has_pin %}New PIN{% else %}PIN{% endif %}</label>
+                        <input type="password" name="pin" id="pin" class="form-control" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold" for="pin-again">Again</label>
+                        <input type="password" name="pin_again" id="pin-again" class="form-control" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" required>
+                    </div>
+                    <div class="col-12 d-flex flex-wrap gap-2 mt-3">
+                        <button type="submit" class="btn btn-dark btn-sm">{% if has_pin %}Change my PIN{% else %}Set my PIN{% endif %}</button>
+                    </div>
+                </form>
+                {% if has_pin %}
+                <form method="post" class="mt-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="clear">
+                    <button type="submit" class="btn btn-link btn-sm text-danger p-0" data-confirm="Remove your check-in PIN? You can still check in with your QR code.">Remove my PIN</button>
+                </form>
+                {% endif %}
+                <p class="p-caption mt-3 mb-0">4 digits. Keep it to yourself: anyone with your PIN can check in as you.</p>
+            </div>
+        </div>
+    </section>
+</div>
+<script>
+(function () {
+    var box = document.getElementById('qrBox');
+    setInterval(function () {
+        fetch('?code=1', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.text() : null; })
+            .then(function (svg) { if (svg) box.innerHTML = svg; });
+    }, {{ refresh_seconds }} * 1000);
+})();
+</script>
+{% endblock %}

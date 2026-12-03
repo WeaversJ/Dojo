@@ -1,0 +1,139 @@
+{% extends 'checkin/kiosk_base.html' %}
+{% load static %}
+{% block head %}
+<style>
+    .k-home { display: grid; gap: 1.5rem; grid-template-columns: 1fr; }
+    @media (min-width: 900px) { .k-home { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; } }
+    .k-cam { position: relative; background: #0f172a; border-radius: 22px; overflow: hidden; aspect-ratio: 4 / 3; }
+    .k-cam video { width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(-1); }
+    .k-cam-frame { position: absolute; top: 50%; left: 50%; width: 58%; aspect-ratio: 1; transform: translate(-50%, -50%);
+                   border: 4px solid rgba(255, 255, 255, .9); border-radius: 26px; box-shadow: 0 0 0 2000px rgba(15, 23, 42, .35); }
+    .k-cam-caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 1rem 1.25rem; color: #fff; font-size: 1.2rem; font-weight: 700;
+                     text-align: center; background: linear-gradient(transparent, rgba(15, 23, 42, .85)); }
+    .k-cam-off { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem;
+                 color: #e2e8f0; text-align: center; padding: 2rem; font-size: 1.1rem; }
+    .k-cam-off .bi { font-size: 3rem; opacity: .8; }
+    .k-overlay { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                 gap: 1rem; padding: 2rem; text-align: center; color: #fff; }
+    .k-overlay.is-ok { background: #15803d; }
+    .k-overlay.is-bad { background: #b45309; }
+    .k-overlay .bi { font-size: 7rem; line-height: 1; }
+    .k-overlay h2 { font-size: 2.4rem; font-weight: 800; max-width: 900px; }
+</style>
+{% endblock %}
+{% block content %}
+<h1 class="k-title mb-1">Welcome! Check in for training</h1>
+<p class="k-lead mb-4">Hold up the QR code from your member portal, or tap your class to use your PIN.</p>
+
+<div class="k-home">
+    <section aria-label="Scan your QR code">
+        <div class="k-cam">
+            <video id="scanVideo" playsinline muted autoplay></video>
+            <div class="k-cam-frame" id="scanFrame" aria-hidden="true"></div>
+            <div class="k-cam-caption" id="scanCaption">Hold your QR code up to the camera</div>
+            <div class="k-cam-off" id="scanOff" hidden>
+                <i class="bi bi-camera-video-off"></i>
+                <span id="scanOffText">Starting the camera…</span>
+                <button type="button" class="k-btn mt-2" id="scanRetry" hidden>Turn the camera on</button>
+            </div>
+        </div>
+    </section>
+    <section aria-label="Classes open for check-in">
+        <h2 class="h5 text-secondary mb-3">Or tap your class</h2>
+        <div id="kClasses">{% include 'checkin/_kiosk_classes.html' %}</div>
+    </section>
+</div>
+
+<div class="k-overlay" id="scanResult" hidden role="status" aria-live="assertive">
+    <i class="bi" id="scanResultIcon"></i>
+    <h2 id="scanResultText"></h2>
+</div>
+<form id="scanForm" hidden>{% csrf_token %}</form>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'vendor/jsqr/jsQR.js' %}"></script>
+<script>
+(function () {
+    var SCAN_URL = '{% url "kiosk_scan" token=kiosk.token %}', HOME_URL = '{% url "kiosk_home" token=kiosk.token %}';
+    var video = document.getElementById('scanVideo'), off = document.getElementById('scanOff'),
+        offText = document.getElementById('scanOffText'), retry = document.getElementById('scanRetry'),
+        caption = document.getElementById('scanCaption'), frame = document.getElementById('scanFrame'),
+        overlay = document.getElementById('scanResult'), overlayIcon = document.getElementById('scanResultIcon'),
+        overlayText = document.getElementById('scanResultText');
+    var csrf = document.querySelector('#scanForm [name=csrfmiddlewaretoken]').value;
+    var detector = null, busy = false, canvas = document.createElement('canvas');
+    var ctx = canvas.getContext('2d', {willReadFrequently: true});
+    var recent = {};   // code -> time last handled, so a phone held up doesn't check in twice
+
+    function cameraOff(message, canRetry) {
+        off.hidden = false; offText.textContent = message; retry.hidden = !canRetry;
+        caption.hidden = true; frame.hidden = true;
+    }
+    function start() {
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            cameraOff('QR scanning needs this page on a secure (https) link. Tap your class to check in with your PIN.', false);
+            return;
+        }
+        if ('BarcodeDetector' in window) {
+            try { detector = new BarcodeDetector({formats: ['qr_code']}); } catch (e) { detector = null; }
+        }
+        off.hidden = false; offText.textContent = 'Starting the camera…'; retry.hidden = true;
+        navigator.mediaDevices.getUserMedia({video: {facingMode: 'user', width: {ideal: 1280}}, audio: false}).then(function (stream) {
+            video.srcObject = stream;
+            return video.play();
+        }).then(function () {
+            off.hidden = true; caption.hidden = false; frame.hidden = false;
+            requestAnimationFrame(loop);
+        }).catch(function () {
+            cameraOff('The camera isn\'t on. Allow camera access for this page, or tap your class to use your PIN.', true);
+        });
+    }
+    function read() {
+        if (detector) {
+            return detector.detect(video).then(function (codes) { return codes.length ? codes[0].rawValue : null; });
+        }
+        if (!window.jsQR || !video.videoWidth) return Promise.resolve(null);
+        var scale = Math.min(1, 640 / video.videoWidth);
+        canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        var image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        var found = window.jsQR(image.data, image.width, image.height, {inversionAttempts: 'dontInvert'});
+        return Promise.resolve(found ? found.data : null);
+    }
+    function loop() {
+        if (busy || video.readyState < 2) { setTimeout(function () { requestAnimationFrame(loop); }, 150); return; }
+        read().then(function (code) {
+            var now = Date.now();
+            if (code && !(recent[code] && now - recent[code] < 8000)) { recent[code] = now; send(code); }
+        }).catch(function () {}).then(function () { setTimeout(function () { requestAnimationFrame(loop); }, 150); });
+    }
+    function send(code) {
+        busy = true; caption.textContent = 'Checking you in…';
+        fetch(SCAN_URL, {method: 'POST', body: new URLSearchParams({code: code}), headers: {'X-CSRFToken': csrf}, credentials: 'same-origin'})
+            .then(function (r) { return r.json(); })
+            .then(show)
+            .catch(function () { show({ok: false, message: 'Something went wrong. Please try again.'}); });
+    }
+    function show(result) {
+        overlay.className = 'k-overlay ' + (result.ok ? 'is-ok' : 'is-bad');
+        overlayIcon.className = 'bi ' + (result.ok ? 'bi-check-circle-fill' : 'bi-exclamation-circle-fill');
+        overlayText.textContent = result.message;
+        overlay.hidden = false;
+        setTimeout(function () {
+            overlay.hidden = true; busy = false; caption.textContent = 'Hold your QR code up to the camera';
+        }, result.ok ? 3000 : 5000);
+    }
+    overlay.addEventListener('click', function () { overlay.hidden = true; busy = false; });
+    retry.addEventListener('click', start);
+    start();
+
+    // Keep the list of classes current without reloading, so the camera keeps running.
+    setInterval(function () {
+        if (busy) return;
+        fetch(HOME_URL + '?classes=1', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.text() : null; })
+            .then(function (html) { if (html) document.getElementById('kClasses').innerHTML = html; });
+    }, 60000);
+})();
+</script>
+{% endblock %}

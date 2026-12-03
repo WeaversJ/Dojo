@@ -310,9 +310,16 @@ class SessionReminder(models.Model):
 
 
 class Attendance(models.Model):
+    class CheckInMethod(models.TextChoices):
+        PIN = 'pin', 'Kiosk PIN'
+        QR = 'qr', 'QR code'
+
     session = models.ForeignKey(Session, on_delete=models.CASCADE, related_name='attendance')
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='attendance')
     present = models.BooleanField(default=False)
+    # Self check-in (checkin/rules.py): when and how the member checked themselves in.
+    checked_in_at = models.DateTimeField(null=True, blank=True)
+    check_in_method = models.CharField(max_length=4, choices=CheckInMethod.choices, blank=True)
 
     def __str__(self):
         status = 'Present' if self.present else 'Absent'
