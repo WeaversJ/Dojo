@@ -351,6 +351,11 @@ class MemberDetailView(OrgAdminMixin, DetailView):
         from billing import terms
         context['plan_term_ends'] = terms.term_ends_on(self.object)
         context['plan_in_term'] = terms.in_minimum_term(self.object)
+        from django.utils import timezone
+        from . import pauses
+        context['pause'] = pause = pauses.live(self.object)
+        context['pause_now'] = bool(pause and pause.starts_on <= timezone.localdate())
+        context['pause_today'] = timezone.localdate()
         # DojoUK's syllabus (technique sign-offs), shown only when a club switches the
         # Syllabus feature on. This fork's own syllabus checklist is `syllabus_cards` above.
         context['technique_syllabus_cards'] = []

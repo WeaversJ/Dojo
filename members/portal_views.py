@@ -945,7 +945,7 @@ class RequestStopTrainingView(View):
             messages.info(request, f'Your {member.billing_policy.name} plan has a minimum term until {ends.day} '
                                    f'{ends:%B %Y}, so {member.organisation.name} will let you know about any '
                                    f'payments due until then.')
-        return redirect('portal_my_details', token=token)
+        return redirect('portal_membership', token=token)
 
 
 class PortalSyllabusView(View):

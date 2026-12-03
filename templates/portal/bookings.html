@@ -17,6 +17,23 @@
 </div>
 {% endif %}
 
+{% for offer in offers %}
+<div class="card border-0 shadow-sm mb-3" style="border-left: 4px solid #16a34a !important;" role="alert">
+    <div class="card-body d-flex flex-wrap align-items-center gap-3">
+        <div class="flex-grow-1">
+            <div class="fw-semibold"><i class="bi bi-stars text-success me-1"></i> A place is free for you: {{ offer.session.assigned_class.name }}, {{ offer.session.date|date:"l j F" }}{% if offer.time %}, {{ offer.time }}{% endif %}</div>
+            <div class="small text-muted">You were next on the waiting list. We're holding it until {{ offer.offer_expires_at|date:"H:i" }}{% if offer.offer_expires_at|date:"Y-m-d" != offer.offered_at|date:"Y-m-d" %} on {{ offer.offer_expires_at|date:"l j F" }}{% endif %}; after that it goes to the next person.</div>
+        </div>
+        <form method="post" action="{% url 'portal_booking_action' token=member.token %}" class="d-flex gap-2">
+            {% csrf_token %}
+            <input type="hidden" name="session_id" value="{{ offer.session.pk }}">
+            <button type="submit" name="action" value="decline_offer" class="btn btn-sm btn-outline-secondary">Decline</button>
+            <button type="submit" name="action" value="accept_offer" class="btn btn-sm btn-success">Accept the place</button>
+        </form>
+    </div>
+</div>
+{% endfor %}
+
 {% if just_paid %}
 <div class="alert alert-success small py-2">Thanks, your payment is being confirmed. Your booking shows below as soon as the club's payment provider confirms it, which is usually within a few seconds. Refresh this page if it hasn't appeared.</div>
 {% endif %}

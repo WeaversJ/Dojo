@@ -584,6 +584,13 @@ class ClubView(View):
             timetable_days = timetable.build(org, timezone.localdate(), weeks=2)
             if status.get(org.pk, '') == '':
                 try_base = try_link_base(org, reverse('network_join', kwargs={'slug': org.slug}), 'finder')
+        household = []
+        if account is not None and account.people.exists():
+            from . import joining
+            household = joining.who(account, org)
+            if not try_base and org.public_timetable and any(not p['status'] for p in household):
+                from classes.embed_views import try_link_base
+                try_base = try_link_base(org, reverse('network_join', kwargs={'slug': org.slug}), 'finder')
         review_summary = reviews.summary(org)
         return render(request, 'network/club.html', {
             'active': 'finder', 'household': household,
@@ -596,7 +603,10 @@ class ClubView(View):
             'waivers': active_waivers(org),
             'intro_offers': promos.public_offers(org),
             'public_plans': public_plans(org),
-            'review_summary': reviews.summary(org), 'reviews': club_reviews,
+            'seo': {'title': seo.club_title(org), 'description': seo.club_description(org), 'url': seo.club_url(org),
+                    'image': seo.logo_url(org), 'listed': seo.is_listed(org),
+                    'structured_data': seo.club_structured_data(org, review_summary)},
+            'review_summary': review_summary, 'reviews': club_reviews,
             'my_review': org.reviews.filter(account=account).first() if account else None,
             'can_review': reviews.can_review(account, org),
             'timetable_days': timetable_days, 'try_base': try_base,
