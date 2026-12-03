@@ -243,6 +243,15 @@ class Organisation(models.Model):
     def sends_occasional_emails(self):
         return self.birthday_emails or bool(self.win_back_days)
 
+    # Pausing a membership (members/pauses.py): the longest break members can take from their portal.
+    # 0: members can't pause themselves (staff still can, from the member's page).
+    MAX_PAUSE_WEEKS_CHOICES = (0, 1, 2, 4, 6, 8, 12, 26)
+
+    @property
+    def max_pause_weeks(self):
+        value = (self.settings or {}).get('max_pause_weeks', 0)
+        return value if value in self.MAX_PAUSE_WEEKS_CHOICES and not isinstance(value, bool) else 0
+
     @property
     def booking_cutoff_hours(self):
         """How many hours before a session starts members can no longer book or cancel it themselves."""

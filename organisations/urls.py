@@ -24,6 +24,7 @@ urlpatterns = [
     path('audit/', views.AuditLogView.as_view(), name='org_audit_log'),
     path('import/', ImportView.as_view(), name='org_import'),
     path('import/<slug:kind>/', ImportView.as_view(), name='org_import_kind'),
+    path('import/<slug:kind>/template.csv', ImportView.as_view(template=True), name='org_import_template'),
     path('staff/', views.StaffListView.as_view(), name='org_staff'),
     path('settings/', views.OrgSettingsView.as_view(), name='org_settings'),
     path('reseed-demo/', views.ReseedDemoView.as_view(), name='org_reseed_demo'),

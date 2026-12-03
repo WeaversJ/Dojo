@@ -6,6 +6,9 @@
     </td>
     <td>
         <a href="{% url 'member_detail' org_slug=org.slug pk=member.pk %}" class="text-decoration-none fw-semibold">{{ member.name }}</a>
+        {% if member.paused_until %}
+        <span class="badge bg-secondary-subtle text-secondary ms-1" style="font-size:0.65rem;" title="Taking a break: keeps their place, not on registers or invoiced">Paused until {{ member.paused_until|date:"j M" }}</span>
+        {% endif %}
         {% if member.medical_info and 'medical_info' in org.enabled_fields %}
         <span class="badge bg-warning-subtle text-warning ms-1" style="font-size:0.6rem;" title="{{ member.medical_info }}">
             <i class="bi bi-heart-pulse-fill"></i>

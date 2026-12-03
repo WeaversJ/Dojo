@@ -73,8 +73,9 @@ def release_expired():
     """Let go of places held for payments that never came, so the places can be booked again."""
     cutoff = timezone.now() - timedelta(minutes=PAYMENT_HOLD_MINUTES)
     for booking in SessionBooking.objects.filter(status=SessionBooking.Status.PENDING, created_at__lt=cutoff) \
-            .select_related('invoice'):
-        _drop_pending(booking)
+            .select_related('invoice', 'session'):
+        if _drop_pending(booking):
+            _place_freed(booking.session)
 
 
 def release_for_invoice(invoice):
@@ -264,16 +265,22 @@ def class_limit_message(member, cls):
 
 def session_headcount(session):
     """People expected at a session: everyone auto-enrolled, plus single-session bookings from anyone else."""
+    from members.pauses import paused_on
     auto = set(ClassMember.objects.filter(assigned_class=session.assigned_class, auto_enrol=True)
-               .values_list('member_id', flat=True))
+               .exclude(member_id__in=paused_on(session.date)).values_list('member_id', flat=True))
     auto -= set(SessionAbsence.objects.filter(session=session).values_list('member_id', flat=True))
     booked = set(SessionBooking.objects.filter(session=session).values_list('member_id', flat=True))
     return len(auto | booked)
 
 
-def session_is_full(session):
+def session_is_full(session, held_for=None):
+    """No place left: counting places held for people offered them off its waiting list (classes/waitlist.py),
+    except one held for `held_for`."""
     cls = session.assigned_class
-    return cls.has_capacity_limit and session_headcount(session) >= cls.max_capacity
+    if not cls.has_capacity_limit:
+        return False
+    from .waitlist import held_offers
+    return session_headcount(session) + held_offers(session, excluding=held_for) >= cls.max_capacity
 
 
 def _notify(member, key, values, box=None, extra_blocks=None):
@@ -293,6 +300,16 @@ def _notify(member, key, values, box=None, extra_blocks=None):
     except Exception:
         return None
     return recipient
+
+
+def _place_freed(session):
+    """A place on `session` came free: offer it to anyone waiting (classes/waitlist.py). Never blocks the change."""
+    from .waitlist import place_freed
+    try:
+        place_freed(session)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('Could not offer a freed place on session %s', session.pk)
 
 
 def _date_text(day):
@@ -343,6 +360,12 @@ def enrol(member, cls):
         else:
             ClassMember.objects.create(assigned_class=cls, member=member, auto_enrol=True)
         WaitingList.objects.filter(assigned_class=cls, member=member).delete()
+        # On every register now: done waiting for any of its sessions.
+        from .models import SessionWaitlistEntry
+        SessionWaitlistEntry.objects.filter(
+            session__assigned_class=cls, member=member,
+            status__in=[SessionWaitlistEntry.Status.WAITING, SessionWaitlistEntry.Status.OFFERED],
+        ).update(status=SessionWaitlistEntry.Status.BOOKED)
         # A whole-class enrolment makes single-session bookings for this class redundant.
         for pending in SessionBooking.objects.filter(session__assigned_class=cls, member=member,
                                                      status=SessionBooking.Status.PENDING):
@@ -361,6 +384,9 @@ def cancel_enrolment(member, cls):
             raise BookingError(f'You\'re not enrolled in {cls.name}.')
         SessionAbsence.objects.filter(session__assigned_class=cls, member=member).delete()
         promoted = promote_from_waiting_list(cls)
+    if promoted is None:
+        from .waitlist import class_place_freed
+        class_place_freed(cls)
     schedule = cls.schedule_display()
     _notify(member, 'class_enrolment_cancelled', {'class_name': cls.name, 'class_schedule': schedule},
             (cls.name, schedule))
@@ -381,7 +407,7 @@ def promote_from_waiting_list(cls):
     return member
 
 
-def book_session(member, session):
+def book_session(member, session, held_for=None):
     """
     Book a member onto one session and return the SessionBooking.
 
@@ -414,7 +440,7 @@ def book_session(member, session):
             raise BookingError('You already have a booking for that session waiting for payment: finish paying '
                                'for it, or cancel it and start again.' if existing.is_pending
                                else 'You\'re already booked onto that session.')
-        if session_is_full(session):
+        if session_is_full(session, held_for=held_for):
             raise BookingError('That session is full.')
         extra = False
         try:
@@ -447,6 +473,8 @@ def book_session(member, session):
             booking = SessionBooking.objects.create(
                 session=session, member=member, status=SessionBooking.Status.PENDING, invoice=invoice,
             )
+        from .waitlist import booked
+        booked(member, session)   # done waiting for it, if they were
     if not booking.is_pending:
         _notify(member, 'session_booked', *session_email(session))
     return booking
@@ -479,6 +507,7 @@ def cancel_session_booking(member, session):
                                             status=SessionBooking.Status.PENDING).select_related('invoice').first()
     if pending:
         _drop_pending(pending)
+        _place_freed(session)
         return None
     if changes_closed(session):
         raise BookingError('That session is too close to cancel online: please contact the club.')
@@ -490,7 +519,7 @@ def cancel_session_booking(member, session):
         booking.delete()
         from billing.bundles import booking_cancelled
         booking_cancelled(member, session)   # back in the wallet, if the bundle allows it
-    cls = session.assigned_class
+    _place_freed(session)
     _notify(member, 'session_booking_cancelled', *session_email(session))
     return paid_invoice
 
@@ -510,7 +539,7 @@ def skip_session(member, session):
     _, created = SessionAbsence.objects.get_or_create(session=session, member=member)
     if not created:
         raise BookingError('You\'ve already cancelled that session.')
-    cls = session.assigned_class
+    _place_freed(session)
     _notify(member, 'session_booking_cancelled', *session_email(session))
 
 

@@ -172,27 +172,17 @@
 
         <div class="card border-0 shadow-sm mb-4">
             <div class="card-header bg-white border-bottom py-3">
-                <h6 class="mb-0">Stopping training?</h6>
+                <h6 class="mb-0">Your membership</h6>
             </div>
             <div class="card-body">
                 {% if leaving_request %}
-                <p class="small text-muted mb-0">
-                    <i class="bi bi-check-circle me-1"></i>
-                    We've let {{ org.name }} know — they'll be in touch. Your account hasn't changed yet.
-                </p>
+                <p class="small text-muted mb-2"><i class="bi bi-check-circle me-1"></i> We've let {{ org.name }} know you're stopping. They'll be in touch; your account hasn't changed yet.</p>
+                {% elif pause %}
+                <p class="small mb-2"><i class="bi bi-pause-circle-fill me-1 text-primary"></i> {% if pause_now %}Paused until {{ pause.ends_on|date:"j F Y" }}.{% else %}Pause planned from {{ pause.starts_on|date:"j F" }} to {{ pause.ends_on|date:"j F Y" }}.{% endif %} Your place in your classes is kept.</p>
                 {% else %}
-                <p class="text-muted small mb-3">Let {{ org.name }} know you're planning to stop — they'll review it and follow up with you before anything changes on your account.</p>
-                <form method="post" action="{% url 'portal_stop_training' token=member.token %}">
-                    {% csrf_token %}
-                    <div class="mb-2">
-                        <textarea name="reason" class="form-control form-control-sm" rows="2" placeholder="Reason (optional)"></textarea>
-                    </div>
-                    <button type="submit" class="btn btn-outline-danger btn-sm"
-                            data-confirm="Let {{ org.name }} know you’re planning to stop training?">
-                        I'm planning to stop training
-                    </button>
-                </form>
+                <p class="text-muted small mb-3">{% if org.max_pause_weeks %}Need a break? Pause for up to {{ org.max_pause_weeks }} week{{ org.max_pause_weeks|pluralize }} and keep your place. {% endif %}Stopping? Let {{ org.name }} know, and they'll follow up before anything changes.</p>
                 {% endif %}
+                <a href="{% url 'portal_membership' token=member.token %}" class="btn btn-outline-dark btn-sm">{% if pause %}Manage your pause{% elif org.max_pause_weeks %}Pause or cancel{% else %}Cancel membership{% endif %}</a>
             </div>
         </div>
     </div>

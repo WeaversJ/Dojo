@@ -1,3 +1,4 @@
+from django.utils import timezone
 from django.db import models
 from django.contrib.auth.models import User
 from organisations.models import Organisation
@@ -253,6 +254,34 @@ class SessionBooking(models.Model):
         return f"{self.member} → {self.session}"
 
     class Meta:
+        unique_together = ('session', 'member')
+
+
+class SessionWaitlistEntry(models.Model):
+    """
+    Someone waiting for a place on a full session (classes/waitlist.py). When a place frees up, the
+    first in line is offered it, and it's held for them until `offer_expires_at`; they accept (and
+    are booked) or decline, or it passes to the next person.
+    """
+    class Status(models.TextChoices):
+        WAITING = 'waiting', 'Waiting'
+        OFFERED = 'offered', 'Offered a place'
+        BOOKED = 'booked', 'Booked'
+        DECLINED = 'declined', 'Declined'
+        EXPIRED = 'expired', 'Offer expired'
+
+    session = models.ForeignKey(Session, on_delete=models.CASCADE, related_name='waitlist')
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='session_waitlist')
+    joined_at = models.DateTimeField(default=timezone.now)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.WAITING)
+    offered_at = models.DateTimeField(null=True, blank=True)
+    offer_expires_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.member} waiting for {self.session} ({self.status})"
+
+    class Meta:
+        ordering = ['joined_at', 'pk']
         unique_together = ('session', 'member')
 
 

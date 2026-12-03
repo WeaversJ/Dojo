@@ -283,28 +283,19 @@
                 <span class="p-row-main"><span class="p-row-title">View my data</span><span class="p-row-sub d-block">Everything the club holds about you</span></span>
                 <i class="bi bi-chevron-right p-chevron"></i>
             </a>
-            {% if leaving_request %}
-            <div class="p-row has-icon">
+            <a href="{% url 'portal_membership' token=member.token %}" class="p-row has-icon">
+                {% if leaving_request %}
                 <span class="p-icon is-orange"><i class="bi bi-door-open-fill"></i></span>
-                <div class="p-row-main">
-                    <div class="p-row-title">Stopping training</div>
-                    <div class="p-row-sub">We've let {{ org.name }} know you're planning to stop training — they'll be in touch. Your account hasn't changed yet.</div>
-                </div>
-            </div>
-            {% else %}
-            <div class="p-row has-icon">
+                <span class="p-row-main"><span class="p-row-title">Cancelling your membership</span><span class="p-row-sub d-block">We've let {{ org.name }} know you're stopping. They'll be in touch; your account hasn't changed yet.</span></span>
+                {% elif pause %}
+                <span class="p-icon is-blue"><i class="bi bi-pause-circle-fill"></i></span>
+                <span class="p-row-main"><span class="p-row-title">{% if pause_now %}Paused until {{ pause.ends_on|date:"j F" }}{% else %}Pause from {{ pause.starts_on|date:"j F" }} to {{ pause.ends_on|date:"j F" }}{% endif %}</span><span class="p-row-sub d-block">Your place in your classes is kept. End it early any time.</span></span>
+                {% else %}
                 <span class="p-icon is-red"><i class="bi bi-door-open-fill"></i></span>
-                <div class="p-row-main">
-                    <div class="p-row-title">Stopping training?</div>
-                    <div class="p-row-sub">Let {{ org.name }} know — they'll review it and follow up before anything changes on your account.</div>
-                    <form method="post" action="{% url 'portal_stop_training' token=member.token %}" class="mt-1">
-                        {% csrf_token %}
-                        <button type="submit" class="p-btn-plain is-danger"
-                                data-confirm="Let {{ org.name }} know you’re planning to stop training?">I'm planning to stop training</button>
-                    </form>
-                </div>
-            </div>
-            {% endif %}
+                <span class="p-row-main"><span class="p-row-title">Pause or cancel membership</span><span class="p-row-sub d-block">{% if org.max_pause_weeks %}Take a break of up to {{ org.max_pause_weeks }} week{{ org.max_pause_weeks|pluralize }}, or let {{ org.name }} know you're stopping{% else %}Let {{ org.name }} know you're stopping{% endif %}</span></span>
+                {% endif %}
+                <i class="bi bi-chevron-right p-chevron"></i>
+            </a>
         </div>
         <p class="p-caption text-center mt-3 mb-0">
             Questions? Contact {{ org.name }}{% if org.email %} at <a href="mailto:{{ org.email }}">{{ org.email }}</a>{% endif %}.

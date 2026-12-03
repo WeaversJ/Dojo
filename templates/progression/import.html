@@ -18,6 +18,7 @@
                 <h6 class="mb-0">Upload CSV</h6>
             </div>
             <div class="card-body">
+                <p class="small text-muted">Not sure of the layout? <a href="{% url 'progression_import' org_slug=org.slug %}?template=1" download>Download the template</a>: a CSV with the column headings filled in. Add a row for each grade a member has passed, save it as CSV, and upload it here.</p>
                 <form method="post" enctype="multipart/form-data">
                     {% csrf_token %}
                     <div class="mb-3">
@@ -48,8 +49,9 @@
 
     <div class="col-lg-5">
         <div class="card border-0 shadow-sm mb-4">
-            <div class="card-header bg-white border-bottom py-3">
+            <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center gap-2">
                 <h6 class="mb-0">CSV format</h6>
+                <a href="{% url 'progression_import' org_slug=org.slug %}?template=1" class="btn btn-outline-secondary btn-sm" download><i class="bi bi-download me-1"></i> Download template</a>
             </div>
             <div class="card-body small">
                 <p>Required columns (exact header names):</p>

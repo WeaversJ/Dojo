@@ -17,6 +17,10 @@ class Member(NameParts, models.Model):
     # members can share one, e.g. a parent's account for their children.
     account = models.ForeignKey('network.MemberAccount', on_delete=models.SET_NULL, null=True, blank=True,
                                 related_name='memberships')
+    # A dependant's record: the person on the account it's for (network.AccountPerson), whose details
+    # in the account keep this copy up to date (network/people.py).
+    account_person = models.ForeignKey('network.AccountPerson', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='memberships')
 
     class AccountRole(models.TextChoices):
         NONE = '', 'Not linked'
@@ -173,6 +177,9 @@ class MemberApplication(NameParts, models.Model):
     # Set when someone applies from their Dojo account; the member made on approval is linked to it.
     account = models.ForeignKey('network.MemberAccount', on_delete=models.SET_NULL, null=True, blank=True,
                                 related_name='applications')
+    # Applied for someone on the account (network.AccountPerson): the member made on approval is theirs.
+    account_person = models.ForeignKey('network.AccountPerson', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='applications')
     # Applying for themselves (rather than, say, their child): the member made on approval is the account holder's own record.
     for_account_holder = models.BooleanField(default=False)
 
@@ -336,6 +343,40 @@ class MemberLeavingRequest(models.Model):
 
     class Meta:
         ordering = ['-requested_at']
+
+
+class MembershipPause(models.Model):
+    """
+    A break from training, from `starts_on` to `ends_on` (inclusive): the member keeps their place in
+    their classes but isn't on registers, reminded or invoiced for those dates (members/pauses.py).
+    Members pause themselves from their portal, up to the club's maximum; staff can pause anyone.
+    Ending early moves `ends_on` to the day before they came back.
+    """
+    class EndedBy(models.TextChoices):
+        MEMBER = 'member', 'The member'
+        BOOKING = 'booking', 'Booking a class'
+        STAFF = 'staff', 'Staff'
+
+    member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name='pauses')
+    starts_on = models.DateField()
+    ends_on = models.DateField()
+    planned_ends_on = models.DateField(help_text='The end date set when the pause was made.')
+    reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                   help_text='The staff member who paused them; empty when they paused themselves.')
+    ended_early_at = models.DateTimeField(null=True, blank=True)
+    ended_by = models.CharField(max_length=10, choices=EndedBy.choices, blank=True)
+
+    def __str__(self):
+        return f"{self.member} — paused {self.starts_on} to {self.ends_on}"
+
+    @property
+    def weeks(self):
+        return ((self.planned_ends_on - self.starts_on).days + 1) // 7
+
+    class Meta:
+        ordering = ['-starts_on']
 
 
 class MemberNote(models.Model):

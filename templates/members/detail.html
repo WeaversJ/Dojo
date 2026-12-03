@@ -6,6 +6,7 @@
     {{ member.name }}
     {% if member.is_active %}
     <span class="badge bg-success-subtle text-success ms-2" style="font-size: 0.6rem; vertical-align: middle;">Active</span>
+    {% if pause_now %}<span class="badge bg-secondary-subtle text-secondary ms-1" style="font-size: 0.6rem; vertical-align: middle;">Paused</span>{% endif %}
     {% else %}
     <span class="badge bg-secondary-subtle text-secondary ms-2" style="font-size: 0.6rem; vertical-align: middle;">Inactive</span>
     {% endif %}
