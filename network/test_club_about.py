@@ -53,7 +53,8 @@ class ClubAboutTests(NetworkTestBase):
         self.assertLess(html.index('Where they train'), html.index('id="about"'))
         self.assertLess(html.index('id="about"'), html.index('Apply to join'))   # About, then the join card
         self.assertLess(html.index('id="about"'), html.index('id="reviews"'))
-        self.assertEqual(html.count(self.cardiff.logo.url), 1)   # no longer also at the top of the contact card
+        body = html.split('</head>', 1)[1]   # the head also carries it, for link previews and search
+        self.assertEqual(body.count(self.cardiff.logo.url), 1)   # no longer also at the top of the contact card
 
     def test_text_is_shown_as_text(self):
         self.save(about='<script>alert(1)</script> & co')

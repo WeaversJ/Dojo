@@ -16,7 +16,7 @@ from organisations.models import Organisation
 from dojo.mixins import OrgMixin
 from members.names import PRONOUN_SUGGESTIONS
 
-from . import accounts, finder, reviews
+from . import accounts, finder, reviews, seo
 from .forms import SignInForm, SignUpForm
 from .models import FavouriteClub
 
@@ -316,6 +316,8 @@ class FinderView(View):
             'day_choices': list(enumerate(finder.DAY_CHOICES)) if finder.publishing_timetables() else [],
             'maps_key': maps_key(), 'maps_map_id': maps_map_id(),
             'account': accounts.account_for(request.user) if request.user.is_authenticated else None,
+            'canonical_url': seo.absolute(reverse('network_finder')),
+            'directory': seo.directory(),
         })
 
 
@@ -382,6 +384,7 @@ class ClubView(View):
             timetable_days = timetable.build(org, timezone.localdate(), weeks=2)
             if status.get(org.pk, '') == '':
                 try_base = try_link_base(org, reverse('network_join', kwargs={'slug': org.slug}), 'finder')
+        review_summary = reviews.summary(org)
         return render(request, 'network/club.html', {
             'active': 'finder',
             'org': org, 'account': account, 'maps_key': maps_key(), 'maps_map_id': maps_map_id(),
@@ -389,7 +392,10 @@ class ClubView(View):
             'takes_applications': _takes_applications(org), 'portal_members': portal_members,
             'waivers': active_waivers(org),
             'intro_offers': promos.public_offers(org),
-            'review_summary': reviews.summary(org), 'reviews': club_reviews,
+            'seo': {'title': seo.club_title(org), 'description': seo.club_description(org), 'url': seo.club_url(org),
+                    'image': seo.logo_url(org), 'listed': seo.is_listed(org),
+                    'structured_data': seo.club_structured_data(org, review_summary)},
+            'review_summary': review_summary, 'reviews': club_reviews,
             'my_review': org.reviews.filter(account=account).first() if account else None,
             'can_review': reviews.can_review(account, org),
             'timetable_days': timetable_days, 'try_base': try_base,

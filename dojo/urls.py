@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.shortcuts import redirect
+from network import seo_views as network_seo_views
 from django.urls import include, path, re_path
 from django.views.static import serve
 
@@ -39,6 +40,9 @@ urlpatterns = [
     path('password-reset/complete/', auth_views.PasswordResetCompleteView.as_view(), name='password_reset_complete'),
     path('', root_redirect, name='root'),
     path('embed.js', classes_embed_views.EmbedScriptView.as_view(), name='embed_script'),
+    # For search engines and AI crawlers (network/seo.py).
+    path('robots.txt', network_seo_views.robots_txt, name='robots_txt'),
+    path('sitemap.xml', network_seo_views.sitemap_xml, name='sitemap_xml'),
     path('embed/<slug:org_slug>/timetable/', classes_embed_views.EmbedTimetableView.as_view(), name='embed_timetable'),
     path('', include('network.urls')),   # Dojo network: /account/ and /clubs/
     path('org/<slug:org_slug>/', include('organisations.urls')),
