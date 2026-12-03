@@ -48,6 +48,18 @@
         <span><strong>{{ cards_expiring }} saved card{{ cards_expiring|pluralize }}</strong> expired or expiring in the next 30 days. Members are emailed to update them.</span>
     </div>
     {% endif %}
+    {% if leaving_count %}
+    <div class="dash-alert dash-alert-warning">
+        <i class="bi bi-door-open-fill"></i>
+        {% if leaving_request %}
+        <span><strong>{{ leaving_request.member.name }}</strong> told you they're leaving, {{ leaving_request.requested_at|date:"j M" }}{% if leaving_request.reason %}: “{{ leaving_request.reason|truncatechars:90 }}”{% else %}.{% endif %}</span>
+        <a href="{% url 'member_detail' org_slug=org.slug pk=leaving_request.member_id %}" class="btn btn-sm btn-warning">Follow up</a>
+        {% else %}
+        <span><strong>{{ leaving_count }} members</strong> told you they're leaving. Follow up, then archive them or keep them on.</span>
+        <a href="{% url 'member_list' org_slug=org.slug %}?show=leaving" class="btn btn-sm btn-warning">View</a>
+        {% endif %}
+    </div>
+    {% endif %}
     {% if pending_applications %}
     <div class="dash-alert dash-alert-warning">
         <i class="bi bi-person-plus-fill"></i>

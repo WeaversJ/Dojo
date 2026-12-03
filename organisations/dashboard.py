@@ -396,6 +396,12 @@ def needs_attention(board):
         'staff_expired': staff_expired,
         'staff_check_names': ' or '.join(label for _, label in staff_checks),
     }
+    # Members who've said they're leaving (from their member portal or Dojo account), not yet followed up.
+    from members.models import MemberLeavingRequest
+    leaving = (MemberLeavingRequest.objects.filter(member__organisation=org, status=MemberLeavingRequest.Status.PENDING)
+               .select_related('member'))
+    data['leaving_count'] = leaving.count()
+    data['leaving_request'] = leaving.first() if data['leaving_count'] == 1 else None
     if org.has_feature('billing'):
         from billing.autopay import needing_attention
         failed, expiring = needing_attention(org, today)
@@ -596,7 +602,8 @@ WIDGETS = (
            'bi-star', 'numbers', (6, 3), (3, 2), club_rating, min_px=200, max_size=(COLUMNS, 6),
            needs_apps=('network',)),
 
-    Widget('needs_attention', 'Needs attention', 'Applications, waivers, licences and staff checks that need action.',
+    Widget('needs_attention', 'Needs attention',
+           'Applications, members leaving, waivers, licences and staff checks that need action.',
            'bi-bell', 'lists', (24, 5), (6, 2), needs_attention, min_px=360, admin_only=True),
     Widget('upcoming_sessions', 'Upcoming sessions', 'The next 7 days of sessions, with a button to take each register.',
            'bi-clipboard-check', 'lists', (16, 8), (6, 4), upcoming_sessions, min_px=440),
