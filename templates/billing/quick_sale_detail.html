@@ -1,0 +1,114 @@
+{% extends 'org/base.html' %}
+
+{% block title %}Sale to {{ sale.member.name }}{% endblock %}
+{% block page_title %}Sale to {{ sale.member.name }}{% endblock %}
+{% block page_subtitle %}{{ sale.created_at|date:"l j F, H:i" }}{% if sale.sold_by %} · by {{ sale.sold_by.get_full_name|default:sale.sold_by.username }}{% endif %}{% endblock %}
+
+{% block page_actions %}
+<div class="d-flex gap-2">
+    <a href="{% url 'invoice_detail' org_slug=org.slug pk=sale.pk %}" class="btn btn-outline-secondary btn-sm">Invoice {{ sale.payment_reference }}</a>
+    <a href="{% url 'quick_sale' org_slug=org.slug %}" class="btn btn-dark btn-sm"><i class="bi bi-plus-lg me-1"></i> New sale</a>
+</div>
+{% endblock %}
+
+{% block main_content %}
+<div class="row g-4">
+    <div class="col-lg-5 order-lg-2">
+        {% if sale.status == 'paid' %}
+        <div class="card border-0 shadow-sm text-center" id="qs-paid">
+            <div class="card-body py-5">
+                <div class="display-5 text-success mb-2"><i class="bi bi-check-circle-fill"></i></div>
+                <h4 class="mb-1">Paid</h4>
+                <div class="text-muted">£{{ sale.amount }}{% for p in payments %}{% if forloop.first %} · {% endif %}{{ p.get_method_display }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+                <div class="small text-muted mt-2">You can hand over the kit.</div>
+            </div>
+        </div>
+        {% elif sale.status == 'cancelled' %}
+        <div class="card border-0 shadow-sm text-center"><div class="card-body py-5">
+            <h4 class="mb-1 text-muted">Cancelled</h4>
+            <div class="small text-muted">Nothing was charged, and the stock was put back.</div>
+        </div></div>
+        {% else %}
+        {% if qr_svg and sale.sale_payment == 'qr' %}
+        <div class="card border-0 shadow-sm text-center mb-3" id="qs-qr" data-status-url="{% url 'quick_sale_status' org_slug=org.slug pk=sale.pk %}">
+            <div class="card-body">
+                <div class="fw-semibold mb-1">Scan to pay £{{ sale.balance_due }}</div>
+                <div class="mx-auto" style="max-width:280px;">{{ qr_svg|safe }}</div>
+                <div class="small text-muted mt-2" id="qs-waiting"><span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Waiting for payment… this updates by itself.</div>
+                <div class="small mt-2"><a href="{{ pay_url }}" target="_blank" rel="noopener">Open the pay page</a> instead, e.g. to pay on this device.</div>
+            </div>
+        </div>
+        {% endif %}
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white border-bottom py-3"><h6 class="mb-0">{% if sale.sale_payment == 'later' %}On {{ sale.member.name }}'s account{% else %}Take payment{% endif %}</h6></div>
+            <div class="card-body">
+                {% if sale.sale_payment == 'later' %}
+                <p class="small text-muted">It's been emailed to them like any other invoice{% if sale.autopay_status == 'due' %}, and will be collected automatically{% endif %}. If they pay now instead:</p>
+                {% endif %}
+                <form method="post" class="d-grid gap-2">
+                    {% csrf_token %}
+                    <div class="d-flex gap-2">
+                        <button name="action" value="cash" class="btn btn-dark flex-fill" data-confirm="Mark £{{ sale.balance_due }} as paid in cash?" data-confirm-button="Paid in cash"><i class="bi bi-cash-coin me-1"></i> Paid in cash</button>
+                        <button name="action" value="bank" class="btn btn-dark flex-fill" data-confirm="Mark £{{ sale.balance_due }} as paid by bank transfer?" data-confirm-button="Paid by bank transfer"><i class="bi bi-bank me-1"></i> Bank transfer</button>
+                    </div>
+                    {% if card %}
+                    <button name="action" value="card" class="btn btn-outline-primary" data-confirm="Charge £{{ sale.balance_due }} to {{ card.label }}?" data-confirm-button="Charge card"><i class="bi bi-credit-card me-1"></i> Charge {{ card.label }}</button>
+                    {% endif %}
+                    {% if card_payments and sale.sale_payment != 'qr' %}
+                    <button name="action" value="qr" class="btn btn-primary"><i class="bi bi-qr-code me-1"></i> Show QR code</button>
+                    {% endif %}
+                    {% if sale.sale_payment != 'later' %}
+                    <button name="action" value="later" class="btn btn-outline-secondary"><i class="bi bi-clock me-1"></i> Pay later: add it to their account</button>
+                    {% endif %}
+                    <button name="action" value="cancel" class="btn btn-outline-danger" data-confirm="Cancel this sale? The stock is put back and nothing is charged." data-confirm-button="Cancel sale" data-confirm-tone="danger"><i class="bi bi-x-lg me-1"></i> Cancel sale</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="col-lg-7 order-lg-1">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between">
+                <h6 class="mb-0">{{ sale.member.name }}</h6>
+                <span class="small text-muted">{{ sale.payment_reference }}</span>
+            </div>
+            <table class="table mb-0 align-middle">
+                <tbody>
+                    {% for item in items %}
+                    <tr>
+                        <td class="ps-3">{{ item.description|default:item.variant }}</td>
+                        <td class="text-muted small">×{{ item.quantity }}</td>
+                        <td class="text-end pe-3">£{{ item.line_total|default:item.unit_price }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    {% if sale.amount_paid and sale.status != 'paid' %}
+                    <tr><td class="ps-3 small text-muted" colspan="2">Already paid (account credit)</td><td class="text-end pe-3 small text-muted">−£{{ sale.amount_paid }}</td></tr>
+                    {% endif %}
+                    <tr><th class="ps-3" colspan="2">Total</th><th class="text-end pe-3">£{{ sale.amount }}</th></tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+    var box = document.getElementById('qs-qr');
+    if (!box) return;
+    var url = box.dataset.statusUrl;
+    var timer = setInterval(function () {
+        fetch(url, {headers: {'Accept': 'application/json'}, credentials: 'same-origin'})
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                if (data && data.status !== 'unpaid' && data.status !== 'overdue') { clearInterval(timer); window.location.reload(); }
+            })
+            .catch(function () {});
+    }, 3000);
+})();
+</script>
+{% endblock %}

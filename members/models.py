@@ -59,6 +59,8 @@ class Member(NameParts, models.Model):
                                        help_text='When they went on their current plan: starts any minimum term.')
     joining_fee_settled = models.BooleanField(
         default=False, help_text='Charged a joining fee already, or a member from before joining fees: never charged one.')
+    # Self check-in at the club's kiosk (checkin/rules.py): a 4-digit PIN, stored hashed.
+    check_in_pin = models.CharField(max_length=128, blank=True)
     token_created_at = models.DateTimeField(default=timezone.now, help_text='When the current portal token was issued — used to auto-rotate stale links')
     joined_date = models.DateField(null=True, blank=True)
     custom_field_values = models.JSONField(default=dict, blank=True)

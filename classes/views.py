@@ -569,6 +569,7 @@ class AttendanceRegisterView(ClassCoachMixin, View):
             # When this register was opened, so saving it later doesn't undo anyone who checks
             # themselves in meanwhile (rows carry `.check_in` for those who did: checkin/rules.py).
             'opened_at': timezone.now().isoformat(),
+            'session_waitlist': self._waitlist(session),
         })
 
     def get(self, request, org_slug, pk, session_pk):

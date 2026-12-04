@@ -1,10 +1,17 @@
 {% extends 'org/base.html' %}
+{% load staff_permissions %}
 
 {% block title %}Inventory{% endblock %}
 {% block page_title %}Inventory{% endblock %}
 {% block page_subtitle %}Products, sizes, and stock levels{% endblock %}
 
 {% block page_actions %}
+{% can 'make_sales' as can_make_sales %}{% can 'manage_billing' as can_sell_as_billing %}
+{% if 'billing' in org.enabled_features %}{% if can_make_sales or can_sell_as_billing %}
+<a href="{% url 'quick_sale' org_slug=org.slug %}" class="btn btn-dark btn-sm me-1">
+    <i class="bi bi-bag-check me-1"></i> Quick sale
+</a>
+{% endif %}{% endif %}
 {% if can_edit %}
 <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addProductModal">
     <i class="bi bi-plus-lg me-1"></i> New product

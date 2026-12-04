@@ -269,6 +269,13 @@
                 <i class="bi bi-box-seam"></i> Inventory
             </a>
         </li>
+        {% if 'billing' in org.enabled_features %}
+        <li>
+            <a href="{% url 'quick_sale' org_slug=org.slug %}" class="{% if 'quick_sale' in url_name %}active{% endif %}">
+                <i class="bi bi-bag-check"></i> Quick sale
+            </a>
+        </li>
+        {% endif %}
         {% endif %}
         <li>
             <a href="{% url 'attendance_analytics' org_slug=org.slug %}" class="{% if 'attendance' in url_name %}active{% endif %}">
@@ -385,15 +392,26 @@
     </ul>
 
     {% can 'view_stock' as can_view_stock %}
-    {% if 'inventory' in org.enabled_features and can_view_stock %}
+    {% can 'make_sales' as can_make_sales %}
+    {% can 'manage_billing' as can_sell_as_billing %}
+    {% if 'inventory' in org.enabled_features %}{% if can_view_stock or can_make_sales or can_sell_as_billing %}
     <ul class="sidebar-nav">
+        {% if can_view_stock %}
         <li>
             <a href="{% url 'inventory_list' org_slug=org.slug %}" class="{% if 'inventory' in url_name %}active{% endif %}">
                 <i class="bi bi-box-seam"></i> Stock
             </a>
         </li>
+        {% endif %}
+        {% if 'billing' in org.enabled_features %}{% if can_make_sales or can_sell_as_billing %}
+        <li>
+            <a href="{% url 'quick_sale' org_slug=org.slug %}" class="{% if 'quick_sale' in url_name %}active{% endif %}">
+                <i class="bi bi-bag-check"></i> Quick sale
+            </a>
+        </li>
+        {% endif %}{% endif %}
     </ul>
-    {% endif %}
+    {% endif %}{% endif %}
 
     {% can 'manage_gradings' as can_manage_gradings %}
     {% if 'gradings' in org.enabled_features and can_manage_gradings %}

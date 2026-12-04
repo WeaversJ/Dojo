@@ -1,0 +1,187 @@
+{% extends 'org/base.html' %}
+
+{% block title %}Quick sale{% endblock %}
+{% block page_title %}Quick sale{% endblock %}
+{% block page_subtitle %}Sell kit at the club and take payment there and then{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'inventory_list' org_slug=org.slug %}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-box-seam me-1"></i> Stock
+</a>
+{% endblock %}
+
+{% block main_content %}
+<form method="post" id="sale-form" autocomplete="off">
+{% csrf_token %}
+<div class="row g-4">
+    <div class="col-lg-7">
+        {% if not catalogue %}
+        <div class="card border-0 shadow-sm"><div class="card-body text-muted">
+            Nothing to sell yet. Add products and sizes with their prices and stock in
+            <a href="{% url 'inventory_list' org_slug=org.slug %}">Stock</a>.
+        </div></div>
+        {% endif %}
+        {% for entry in catalogue %}
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body py-3">
+                <div class="d-flex justify-content-between align-items-baseline mb-2">
+                    <h6 class="mb-0">{{ entry.product.name }}</h6>
+                    <span class="small text-muted">{{ entry.product.get_category_display }}</span>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for v in entry.variants %}
+                    <button type="button" class="btn btn-outline-dark btn-sm text-start qs-add" style="min-width:7.5rem;"
+                            data-variant="{{ v.pk }}" data-name="{{ entry.product.name }}{% if v.size %} ({{ v.size }}){% endif %}"
+                            data-price="{{ v.price }}" data-stock="{{ v.quantity_in_stock }}"
+                            {% if not v.quantity_in_stock %}disabled{% endif %}>
+                        <span class="fw-semibold d-block">{{ v.size|default:"One size" }}</span>
+                        <span class="small">£{{ v.price }} · {% if v.quantity_in_stock %}{{ v.quantity_in_stock }} left{% else %}out of stock{% endif %}</span>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card border-0 shadow-sm" style="position:sticky;top:1rem;" id="qs-sale">
+            <div class="card-header bg-white border-bottom py-3"><h6 class="mb-0">Sale</h6></div>
+            <div class="card-body">
+                <div id="qs-empty" class="text-muted small mb-3">Tap a size to add it.</div>
+                <table class="table table-sm align-middle mb-2" id="qs-basket" hidden>
+                    <tbody></tbody>
+                    <tfoot><tr><th>Total</th><th></th><th class="text-end" id="qs-total">£0.00</th><th></th></tr></tfoot>
+                </table>
+
+                <label class="form-label small fw-semibold mt-2" for="qs-member-search">Who's it for?</label>
+                <input type="search" id="qs-member-search" class="form-control form-control-sm mb-1" placeholder="Type to find a member">
+                <select name="member_id" id="qs-member" class="form-select form-select-sm" size="5" required>
+                    {% for m in members %}<option value="{{ m.pk }}" {% if request.POST.member_id == m.pk|stringformat:"d" %}selected{% endif %}>{{ m.name }}</option>{% endfor %}
+                </select>
+
+                <div class="small fw-semibold mt-3 mb-2">How are they paying?</div>
+                <div class="d-grid gap-2" id="qs-pay">
+                    <div class="d-flex gap-2">
+                        <button type="submit" name="payment" value="cash" class="btn btn-dark flex-fill" disabled><i class="bi bi-cash-coin me-1"></i> Cash</button>
+                        <button type="submit" name="payment" value="bank" class="btn btn-dark flex-fill" disabled><i class="bi bi-bank me-1"></i> Bank transfer</button>
+                    </div>
+                    {% if card_payments %}
+                    <button type="submit" name="payment" value="qr" class="btn btn-primary" disabled><i class="bi bi-qr-code me-1"></i> QR code: they pay on their phone</button>
+                    <button type="submit" name="payment" value="card" class="btn btn-outline-primary" id="qs-card" hidden disabled><i class="bi bi-credit-card me-1"></i> Charge <span></span></button>
+                    {% endif %}
+                    <button type="submit" name="payment" value="later" class="btn btn-outline-secondary" disabled><i class="bi bi-clock me-1"></i> Pay later: add it to their account</button>
+                </div>
+                <p class="small text-muted mt-2 mb-0">Cash and bank transfer are marked paid straight away, so only use them once you have the money.</p>
+            </div>
+        </div>
+
+        {% if todays_sales %}
+        <div class="card border-0 shadow-sm mt-3">
+            <div class="card-header bg-white border-bottom py-2"><h6 class="mb-0 small">Today's sales</h6></div>
+            <ul class="list-group list-group-flush small">
+                {% for s in todays_sales %}
+                <li class="list-group-item d-flex justify-content-between">
+                    <a href="{% url 'quick_sale_detail' org_slug=org.slug pk=s.pk %}" class="text-decoration-none">{{ s.member.name }} · {{ s.period }}</a>
+                    <span class="{% if s.status == 'paid' %}text-success{% elif s.status == 'cancelled' %}text-muted{% else %}text-warning{% endif %} text-nowrap ms-2">£{{ s.amount }} · {% if s.status == 'paid' %}paid{% elif s.status == 'cancelled' %}cancelled{% else %}{{ s.get_sale_payment_display|lower }}{% endif %}</span>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+    </div>
+</div>
+<div class="d-lg-none" style="height:4.5rem;"></div>
+<div class="d-lg-none position-fixed bottom-0 start-0 end-0 bg-white border-top shadow p-2" id="qs-bar" style="z-index:1030;" hidden>
+    <a href="#qs-sale" class="btn btn-dark w-100 d-flex justify-content-between align-items-center">
+        <span id="qs-bar-count"></span><span>Who's it for &amp; payment <i class="bi bi-arrow-down"></i></span><span id="qs-bar-total" class="fw-semibold"></span>
+    </a>
+</div>
+</form>
+{{ cards|json_script:"qs-cards" }}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+    var basket = {}, order = [];
+    var cards = JSON.parse(document.getElementById('qs-cards').textContent);
+    var body = document.querySelector('#qs-basket tbody');
+    var member = document.getElementById('qs-member');
+    var cardButton = document.getElementById('qs-card');
+
+    function money(n) { return '£' + n.toFixed(2); }
+
+    function draw() {
+        body.innerHTML = '';
+        var total = 0, count = 0;
+        order.forEach(function (id) {
+            var line = basket[id];
+            if (!line) return;
+            total += line.price * line.qty; count += line.qty;
+            var tr = document.createElement('tr');
+            tr.innerHTML = '<td class="small"></td>' +
+                '<td class="text-nowrap"><button type="button" class="btn btn-sm btn-light py-0 px-2" data-less>−</button> ' +
+                '<span class="mx-1"></span> <button type="button" class="btn btn-sm btn-light py-0 px-2" data-more>+</button></td>' +
+                '<td class="text-end small"></td>' +
+                '<td class="text-end"><input type="hidden" name="variant"><input type="hidden" name="quantity"></td>';
+            tr.children[0].textContent = line.name;
+            tr.querySelector('span').textContent = line.qty;
+            tr.children[2].textContent = money(line.price * line.qty);
+            tr.querySelector('[name=variant]').value = id;
+            tr.querySelector('[name=quantity]').value = line.qty;
+            tr.querySelector('[data-less]').onclick = function () { change(id, -1); };
+            tr.querySelector('[data-more]').onclick = function () { change(id, 1); };
+            tr.querySelector('[data-more]').disabled = line.qty >= line.stock;
+            body.appendChild(tr);
+        });
+        document.getElementById('qs-total').textContent = money(total);
+        document.getElementById('qs-bar').hidden = !count;
+        document.getElementById('qs-bar-count').textContent = count + (count === 1 ? ' item' : ' items');
+        document.getElementById('qs-bar-total').textContent = money(total);
+        document.getElementById('qs-basket').hidden = !count;
+        document.getElementById('qs-empty').hidden = !!count;
+        var card = cards[member.value];
+        if (cardButton) {
+            cardButton.hidden = !card;
+            cardButton.querySelector('span').textContent = card || '';
+        }
+        document.querySelectorAll('#qs-pay button').forEach(function (b) { b.disabled = !(count && member.value); });
+    }
+
+    function change(id, by) {
+        var line = basket[id];
+        line.qty = Math.min(line.stock, line.qty + by);
+        if (line.qty <= 0) { delete basket[id]; order = order.filter(function (x) { return x !== id; }); }
+        draw();
+    }
+
+    document.querySelectorAll('.qs-add').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var id = b.dataset.variant;
+            if (!basket[id]) {
+                basket[id] = {name: b.dataset.name, price: parseFloat(b.dataset.price), stock: parseInt(b.dataset.stock, 10), qty: 0};
+                order.push(id);
+            }
+            change(id, 1);
+        });
+    });
+
+    document.getElementById('qs-member-search').addEventListener('input', function () {
+        var q = this.value.toLowerCase(), first = null;
+        Array.prototype.forEach.call(member.options, function (o) {
+            var show = o.text.toLowerCase().indexOf(q) !== -1;
+            o.hidden = !show;
+            if (show && !first) first = o;
+        });
+        if (q && first && (member.selectedIndex < 0 || member.options[member.selectedIndex].hidden)) { member.value = first.value; }
+        draw();
+    });
+    member.addEventListener('change', draw);
+    document.getElementById('sale-form').addEventListener('submit', function () {
+        setTimeout(function () { document.querySelectorAll('#qs-pay button').forEach(function (b) { b.disabled = true; }); }, 0);
+    });
+    draw();
+})();
+</script>
+{% endblock %}

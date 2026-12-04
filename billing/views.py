@@ -296,37 +296,18 @@ class CancelInvoiceView(BillingManagerMixin, View):
     so incorrect invoicing can be tracked; any product stock on it is returned, and any
     overpayment credit it used goes back to the member."""
     def post(self, request, org_slug, pk):
-        from .credit import give_back_credit
+        from .sales import SaleError, cancel
 
         invoice = get_object_or_404(Invoice, pk=pk, organisation=self.org)
         back = redirect('invoice_detail', org_slug=self.org.slug, pk=pk)
         if invoice.is_cancelled:
             messages.info(request, 'This invoice is already cancelled.')
             return back
-        if invoice.payments.exists():
-            messages.error(request, 'This invoice has payments recorded against it, so it can\'t be cancelled.')
+        try:
+            cancel(invoice, request.user, request.POST.get('reason', '').strip())
+        except SaleError as error:
+            messages.error(request, str(error).replace('This has', 'This invoice has').replace('for this is', 'for this invoice is'))
             return back
-        if invoice.autopay_status in ('collecting', 'processing'):
-            messages.error(request, 'A payment for this invoice is being collected, so it can\'t be cancelled yet.')
-            return back
-
-        with transaction.atomic():
-            invoice.status = Invoice.Status.CANCELLED
-            invoice.cancelled_at = datetime.now(tz=timezone.utc)
-            invoice.cancelled_by = request.user
-            invoice.cancel_reason = request.POST.get('reason', '').strip()
-            # Nothing is to be collected for it any more.
-            invoice.autopay_status = ''
-            invoice.save(update_fields=['status', 'cancelled_at', 'cancelled_by', 'cancel_reason', 'autopay_status'])
-            give_back_credit(invoice)
-            for item in invoice.items.select_related('variant'):
-                item.variant.adjust_stock(
-                    item.quantity,
-                    reason=StockMovement.Reason.RETURN,
-                    invoice=invoice,
-                    notes=f'Invoice #{invoice.pk} cancelled',
-                    user=request.user,
-                )
         messages.success(request, 'Invoice cancelled.')
         return back
 

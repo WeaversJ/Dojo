@@ -354,6 +354,8 @@ class OrganisationMember(models.Model):
          'page or straight from the register.'),
         ('view_stock', 'View stock',
          'See the stock list and how many of each item are left, without changing it.'),
+        ('make_sales', 'Sell kit',
+         'Use Quick sale to sell kit to members at the club and take their payment there and then.'),
     )
     # This fork has always let every coach use these, so a coach added on the
     # Staff page starts with them ticked; an admin can untick any of them there.
@@ -369,6 +371,7 @@ class OrganisationMember(models.Model):
     can_generate_sessions = models.BooleanField(default=False)
     can_manage_class_members = models.BooleanField(default=False)
     can_view_stock = models.BooleanField(default=False)
+    can_make_sales = models.BooleanField(default=False)
 
     @property
     def is_org_admin(self):

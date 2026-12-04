@@ -357,6 +357,18 @@ class Invoice(models.Model):
     autopay_error = models.CharField(max_length=255, blank=True)
     autopay_attempts = models.PositiveSmallIntegerField(default=0)
 
+    class SalePayment(models.TextChoices):
+        NOT_A_SALE = '', 'Not a quick sale'
+        TILL = 'till', 'Not paid yet'
+        CASH = 'cash', 'Cash'
+        BANK = 'bank', 'Bank transfer'
+        CARD = 'card', 'Card on file'
+        QR = 'qr', 'QR code'
+        LATER = 'later', 'Pay later'
+    # Kit sold at the club with Quick sale (billing/sales.py): how it was paid for, or is being.
+    sale_payment = models.CharField(max_length=10, choices=SalePayment.choices, blank=True, default='')
+    sold_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
     def __str__(self):
         return f"{self.member} — {self.period} — £{self.amount} ({self.get_status_display()})"
 
