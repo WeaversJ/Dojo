@@ -105,6 +105,14 @@
                         {% if invoice.autopay_status == 'failed' and invoice.status != 'paid' %}<div class="text-danger mt-1" style="font-size:0.75rem;">{{ invoice.autopay_error }} The member was emailed the invoice to pay another way.</div>{% endif %}
                     </dd>
 
+                    {% if invoice.sale_payment %}
+                    <dt class="col-sm-4 text-muted fw-normal small">Quick sale</dt>
+                    <dd class="col-sm-8 small">
+                        Sold at the club{% if invoice.sold_by %} by {{ invoice.sold_by.get_full_name|default:invoice.sold_by.username }}{% endif %} · {{ invoice.get_sale_payment_display }}
+                        · <a href="{% url 'quick_sale_detail' org_slug=org.slug pk=invoice.pk %}">Open the sale</a>
+                    </dd>
+                    {% endif %}
+
                     {% for dispute in invoice.disputes.all %}
                     <dt class="col-sm-4 text-muted fw-normal small">{% if dispute.is_enquiry %}Bank enquiry{% else %}Disputed{% endif %}</dt>
                     <dd class="col-sm-8 small">

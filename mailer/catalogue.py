@@ -137,6 +137,21 @@ Thanks,
         fields=INVOICE_FIELDS, blocks=INVOICE_BLOCKS, example=EXAMPLE_INVOICE,
     ),
     EmailType(
+        'sale_receipt', 'Receipt for kit', 'When kit bought at the club with Quick sale has been paid for.',
+        'Your receipt from {club_name}',
+        """{greeting},
+
+Thanks for your purchase from {club_name}: **{period}**.
+
+{invoice_summary}
+
+{pay_options}
+
+Thanks,
+**{club_name}**""",
+        fields=INVOICE_FIELDS, blocks=INVOICE_BLOCKS, example={**EXAMPLE_INVOICE, 'period': 'Kit: Gi (A2), White belt'},
+    ),
+    EmailType(
         'invoice_reminder', 'Payment reminder', 'When an overdue invoice is chased, by an admin or automatically.',
         'Payment reminder: {period} ({club_name})',
         """{greeting},

@@ -35,6 +35,11 @@ def send_invoice_email(invoice, request=None, autopay_failed=''):
     return _send_invoice(invoice, 'invoice', autopay_failed=autopay_failed)
 
 
+def send_sale_receipt(invoice):
+    """The receipt for kit bought with Quick sale (billing/sales.py)."""
+    return _send_invoice(invoice, 'sale_receipt')
+
+
 def send_reminder_email(invoice, request=None, recipient=None, to_guardian=False):
     sent = _send_invoice(invoice, 'invoice_reminder', overdue=True, recipient=recipient, to_guardian=to_guardian)
     if sent[0]:

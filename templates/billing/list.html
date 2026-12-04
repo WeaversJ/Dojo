@@ -8,6 +8,11 @@
 {% can 'manage_billing' as can_manage_billing %}
 {% if can_manage_billing %}
 <div class="d-flex gap-2">
+    {% if 'inventory' in org.enabled_features %}
+    <a href="{% url 'quick_sale' org_slug=org.slug %}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-bag-check me-1"></i> Quick sale
+    </a>
+    {% endif %}
     <a href="{% url 'invoice_bulk' org_slug=org.slug %}" class="btn btn-dark btn-sm">
         <i class="bi bi-lightning me-1"></i> Generate monthly invoices
     </a>

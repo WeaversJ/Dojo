@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import schedule_views, views
+from . import sale_views, schedule_views, views
 
 urlpatterns = [
     path('', views.InvoiceListView.as_view(), name='invoice_list'),
@@ -10,6 +10,9 @@ urlpatterns = [
     path('runs/<int:pk>/', schedule_views.InvoiceRunView.as_view(), name='invoice_run'),
     path('chase-overdue/', views.ChaseOverdueView.as_view(), name='invoice_chase_overdue'),
     path('export/', views.BillingExportView.as_view(), name='billing_export'),
+    path('quick-sale/', sale_views.TillView.as_view(), name='quick_sale'),
+    path('quick-sale/<int:pk>/', sale_views.SaleView.as_view(), name='quick_sale_detail'),
+    path('quick-sale/<int:pk>/status/', sale_views.SaleStatusView.as_view(), name='quick_sale_status'),
     path('<int:pk>/', views.InvoiceDetailView.as_view(), name='invoice_detail'),
     path('<int:pk>/mark-paid/', views.MarkPaidView.as_view(), name='invoice_mark_paid'),
     path('<int:pk>/cancel/', views.CancelInvoiceView.as_view(), name='invoice_cancel'),

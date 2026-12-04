@@ -145,6 +145,10 @@ class StripeWebhookView(View):
             invoice.status = 'paid'
             invoice.autopay_status = 'paid' if invoice.autopay_status == 'processing' else invoice.autopay_status
             invoice.save(update_fields=['status', 'autopay_status'])
+            if invoice.sale_payment:
+                # Kit bought at the club, paid from the till's QR code (billing/sales.py).
+                from .sales import send_receipt
+                send_receipt(invoice)
         if invoice.status == 'paid':
             # A single session booked by a member with no plan is confirmed only now.
             from classes.booking import confirm_paid
