@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.db.models import Count, Min, Q
@@ -8,7 +9,7 @@ from django.views import View
 from dojo.mixins import CapabilityMixin
 from members.models import Member
 
-from . import gradings
+from . import fees, gradings
 from .models import Grading, GradingCandidate, GradingSession, ProgressionSystem
 
 
@@ -17,6 +18,17 @@ def _parse_date(raw):
         return date.fromisoformat((raw or '').strip())
     except ValueError:
         return None
+
+
+def fee_note(cancelled, kept):
+    """What happened to grading fee invoices when people were taken off, for the message."""
+    text = ''
+    if cancelled:
+        text += f' {int(cancelled)} unpaid grading fee invoice{"s" if cancelled != 1 else ""} cancelled.'
+    if kept:
+        text += (f' {int(kept)} grading fee{"s" if kept != 1 else ""} already paid (or being collected) '
+                 f'{"were" if kept != 1 else "was"} kept: refund from the invoice if you need to.')
+    return text
 
 
 class GradingMixin(CapabilityMixin):
@@ -44,7 +56,7 @@ class GradingMixin(CapabilityMixin):
     def render_session(self, request, session, single):
         grading = session.grading
         candidates = list(
-            session.candidates.select_related('member', 'target_stage', 'progression')
+            session.candidates.select_related('member', 'target_stage', 'progression', 'fee_invoice')
         )
         held = gradings.current_progressions(
             grading.system, [c.member_id for c in candidates], before_grading=grading,
@@ -63,7 +75,17 @@ class GradingMixin(CapabilityMixin):
             'stages': grading.system.stages.order_by('order', 'name'),
             'results': GradingCandidate.Result.choices,
             'eligible': gradings.eligibility_rows(session),
+            **self.fee_context(grading),
+            'show_fees': fees.charging(grading) or any(c.fee_invoice_id for c in candidates),
         })
+
+    def fee_context(self, grading):
+        billing_on = self.org.has_feature('billing')
+        return {
+            'billing_on': billing_on,
+            'charging': fees.charging(grading),
+            'fee_summary': fees.summary(grading) if billing_on and grading.fee else None,
+        }
 
 
 class GradingListView(GradingMixin, View):
@@ -84,6 +106,7 @@ class GradingListView(GradingMixin, View):
             'gradings': grading_list,
             'systems': self.grading_systems(),
             'today': date.today(),
+            'billing_on': self.org.has_feature('billing'),
         })
 
     def post(self, request, org_slug):
@@ -93,7 +116,16 @@ class GradingListView(GradingMixin, View):
         if not name or not session_date or not system:
             messages.error(request, 'Name, date and progression system are required.')
             return redirect('grading_event_list', org_slug=self.org.slug)
-        grading = Grading.objects.create(organisation=self.org, name=name, system=system)
+        fee = None
+        if self.org.has_feature('billing') and request.POST.get('fee', '').strip():
+            try:
+                fee = Decimal(request.POST['fee'].strip().lstrip('£')).quantize(Decimal('0.01'))
+            except InvalidOperation:
+                fee = None
+            if fee is None or fee < 0 or fee >= Decimal('100000'):
+                messages.error(request, 'The grading fee needs to be an amount, like 15 or 15.50.')
+                return redirect('grading_event_list', org_slug=self.org.slug)
+        grading = Grading.objects.create(organisation=self.org, name=name, system=system, fee=fee or None)
         GradingSession.objects.create(grading=grading, date=session_date)
         messages.success(request, f'{grading.name} created. Now add the people being graded.')
         return redirect('grading_event_detail', org_slug=self.org.slug, pk=grading.pk)
@@ -117,6 +149,7 @@ class GradingDetailView(GradingMixin, View):
             'org_membership': self.org_membership,
             'grading': grading,
             'sessions': sessions,
+            **self.fee_context(grading),
         })
 
 
@@ -129,8 +162,36 @@ class GradingEditView(GradingMixin, View):
         else:
             grading.name = name
             grading.notes = request.POST.get('notes', '').strip()
-            grading.save(update_fields=['name', 'notes'])
+            fields = ['name', 'notes']
+            if 'fee' in request.POST and self.org.has_feature('billing'):
+                try:
+                    fee = Decimal(request.POST['fee'].strip().lstrip('£') or '0')
+                except InvalidOperation:
+                    messages.error(request, 'The grading fee needs to be an amount, like 15 or 15.50.')
+                    return redirect('grading_event_detail', org_slug=self.org.slug, pk=grading.pk)
+                if fee < 0 or fee >= Decimal('100000'):
+                    messages.error(request, 'The grading fee needs to be between £0 and £99,999.')
+                    return redirect('grading_event_detail', org_slug=self.org.slug, pk=grading.pk)
+                changed = fee != (grading.fee or 0)
+                grading.fee = fee.quantize(Decimal('0.01')) if fee else None
+                grading.email_fee_invoices = request.POST.get('email_fee_invoices') == '1'
+                fields += ['fee', 'email_fee_invoices']
+                if changed and GradingCandidate.objects.filter(session__grading=grading, fee_invoice__isnull=False).exists():
+                    messages.info(request, 'Fee invoices already raised keep their amount. The new fee applies to people entered from now on.')
+            grading.save(update_fields=fields)
             messages.success(request, 'Grading updated.')
+        return redirect('grading_event_detail', org_slug=self.org.slug, pk=grading.pk)
+
+
+class GradingFeesView(GradingMixin, View):
+    """Raise fee invoices for everyone entered without one, e.g. entered before the fee was set."""
+    def post(self, request, org_slug, pk):
+        grading = self.get_grading()
+        if not fees.charging(grading):
+            messages.error(request, 'Set a grading fee first (Grading settings).')
+        else:
+            raised = fees.invoice_all(grading)
+            messages.success(request, f'{raised} grading fee invoice{"s" if raised != 1 else ""} raised.')
         return redirect('grading_event_detail', org_slug=self.org.slug, pk=grading.pk)
 
 
@@ -140,8 +201,11 @@ class GradingDeleteView(GradingMixin, View):
         if GradingCandidate.objects.filter(session__grading=grading, progression__isnull=False).exists():
             messages.error(request, "This grading has passes recorded. Change those results first, so members' grades stay right.")
             return redirect('grading_event_detail', org_slug=self.org.slug, pk=grading.pk)
+        cancelled, kept = fees.withdraw_all(
+            GradingCandidate.objects.filter(session__grading=grading).select_related('fee_invoice'),
+            request.user, f'Grading "{grading.name}" deleted')
         grading.delete()
-        messages.success(request, f'{grading.name} deleted.')
+        messages.success(request, f'{grading.name} deleted.' + fee_note(cancelled, kept))
         return redirect('grading_event_list', org_slug=self.org.slug)
 
 
@@ -185,8 +249,10 @@ class SessionDeleteView(GradingMixin, View):
         if session.candidates.filter(progression__isnull=False).exists():
             messages.error(request, "This session has passes recorded. Change those results first, so members' grades stay right.")
             return self.back_to(session)
+        cancelled, kept = fees.withdraw_all(session.candidates.select_related('fee_invoice'), request.user,
+                                            f'Session "{session.display_name}" of {grading.name} deleted')
         session.delete()
-        messages.success(request, f'Session "{session.display_name}" deleted.')
+        messages.success(request, f'Session "{session.display_name}" deleted.' + fee_note(cancelled, kept))
         return redirect('grading_event_detail', org_slug=self.org.slug, pk=grading.pk)
 
 
@@ -206,7 +272,11 @@ class CandidatesAddView(GradingMixin, View):
         member_ids = [x for x in request.POST.getlist('member_ids') if x.isdigit()]
         members = Member.objects.filter(organisation=self.org, is_active=True, pk__in=member_ids)
         added = gradings.add_candidates(session, members)
-        messages.success(request, f'{added} {"person" if added == 1 else "people"} added.')
+        text = f'{added} {"person" if added == 1 else "people"} added.'
+        if added and fees.charging(grading):
+            text += (f' Each has a £{grading.fee} grading fee invoice'
+                     + (', emailed to them.' if grading.email_fee_invoices else '.'))
+        messages.success(request, text)
         return self.back_to(session)
 
 
@@ -218,8 +288,9 @@ class CandidateRemoveView(GradingMixin, View):
         if candidate.progression_id:
             messages.error(request, f"{candidate.member.name} has a pass recorded. Change their result first, so their grade stays right.")
         else:
+            outcome = fees.withdraw(candidate, request.user, f'Taken off {grading.name}')
             candidate.delete()
-            messages.success(request, f'{candidate.member.name} removed.')
+            messages.success(request, f'{candidate.member.name} removed.' + fee_note(outcome == 'cancelled', outcome == 'kept'))
         return self.back_to(session)
 
 

@@ -15,6 +15,7 @@
 
 {% block main_content %}
 {% include 'progression/gradings/_grading_controls.html' %}
+{% include 'progression/gradings/_fee_summary.html' %}
 {% if grading.notes %}<p class="text-muted small">{{ grading.notes|linebreaksbr }}</p>{% endif %}
 
 <div class="card border-0 shadow-sm">

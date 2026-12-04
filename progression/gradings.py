@@ -100,6 +100,11 @@ def add_candidates(session, members):
         GradingCandidate(session=session, member=m, target_stage=default_target(grading.system, current.get(m.pk)))
         for m in members
     ])
+    from . import fees
+    if members and fees.charging(grading):
+        for candidate in GradingCandidate.objects.filter(session=session, member__in=members).select_related(
+                'member', 'session__grading__organisation'):
+            fees.invoice(candidate)
     return len(members)
 
 

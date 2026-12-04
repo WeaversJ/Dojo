@@ -1,0 +1,20 @@
+{# Grading fee status for a grading: how many fee invoices are paid, and anyone entered without one. #}
+{% if fee_summary %}
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-2 d-flex flex-wrap align-items-center gap-3 small">
+        <span><i class="bi bi-receipt me-1"></i><strong>£{{ grading.fee }}</strong> grading fee per person</span>
+        <span class="text-success"><i class="bi bi-check-circle me-1"></i>{{ fee_summary.paid }} paid{% if fee_summary.total_paid %} (£{{ fee_summary.total_paid }}){% endif %}</span>
+        <span class="{% if fee_summary.unpaid %}text-warning-emphasis{% else %}text-muted{% endif %}"><i class="bi bi-hourglass-split me-1"></i>{{ fee_summary.unpaid }} to pay</span>
+        {% if fee_summary.missing %}
+        <form method="post" action="{% url 'grading_fees_invoice' org_slug=org.slug pk=grading.pk %}" class="ms-auto">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-primary"
+                    data-confirm="Raise a £{{ grading.fee }} grading fee invoice for the {{ fee_summary.missing }} {{ fee_summary.missing|pluralize:'person,people' }} entered without one?{% if grading.email_fee_invoices %} They're emailed to them.{% endif %}"
+                    data-confirm-button="Raise invoices">
+                Invoice {{ fee_summary.missing }} {{ fee_summary.missing|pluralize:"person,people" }} entered without a fee
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
