@@ -363,6 +363,35 @@ class WidgetTests(DashboardTestBase):
         self.assertTrue(data['all_clear'], data)
 
 
+    def test_members_leaving_need_attention_until_followed_up(self):
+        from members.models import request_to_leave
+        sam = Member.objects.create(organisation=self.org, name='Sam Smith')
+        jo = Member.objects.create(organisation=self.org, name='Jo Jones')
+        request = request_to_leave(sam, 'Moving to Leeds')
+        data = dashboard.needs_attention(self.board())
+        self.assertEqual((data['leaving_count'], data['leaving_request']), (1, request))
+        self.assertFalse(data['all_clear'])
+        html = self.client.get(self.url('org_dashboard_widget', key='needs_attention')).content.decode()
+        self.assertIn('<strong>Sam Smith</strong> told you they\'re leaving', html)
+        self.assertIn('Moving to Leeds', html)
+        self.assertIn(self.url('member_detail', pk=sam.pk), html)
+        # Several: a count, and the members list filtered to them.
+        request_to_leave(jo)
+        html = self.client.get(self.url('org_dashboard_widget', key='needs_attention')).content.decode()
+        self.assertIn('<strong>2 members</strong> told you they\'re leaving', html)
+        self.assertIn(self.url('member_list') + '?show=leaving', html)
+        # Followed up (archived or dismissed): no longer flagged.
+        sam.leaving_requests.update(status='dismissed')
+        jo.leaving_requests.update(status='actioned')
+        self.assertEqual(dashboard.needs_attention(self.board())['leaving_count'], 0)
+
+    def test_coaches_dont_see_members_leaving(self):
+        from members.models import request_to_leave
+        request_to_leave(Member.objects.create(organisation=self.org, name='Sam Smith'))
+        self.client.force_login(self.coach)
+        self.assertEqual(self.client.get(self.url('org_dashboard_widget', key='needs_attention')).status_code, 403)
+
+
 class ScreenSizeTests(DashboardTestBase):
     """Each kind of screen has its own arrangement, and every widget stays readable at each."""
 
