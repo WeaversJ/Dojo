@@ -40,6 +40,7 @@
 {% if single %}
 {% include 'progression/gradings/_grading_controls.html' %}
 {% endif %}
+{% include 'progression/gradings/_fee_summary.html' %}
 
 {% if not single %}
 <div class="collapse mb-3" id="session-settings">
@@ -90,6 +91,7 @@
                     <th class="small fw-semibold">Result</th>
                     <th class="small fw-semibold">Grading for</th>
                     <th class="small fw-semibold">Notes</th>
+                    {% if show_fees %}<th class="small fw-semibold">Fee</th>{% endif %}
                     <th></th>
                 </tr>
             </thead>
@@ -136,6 +138,19 @@
                     <td data-label="Notes">
                         <input type="text" name="notes_{{ candidate.pk }}" value="{{ candidate.notes }}" class="form-control form-control-sm" placeholder="Examiner's notes" aria-label="Notes for {{ candidate.member.name }}">
                     </td>
+                    {% if show_fees %}
+                    <td data-label="Fee" class="small text-nowrap">
+                        {% with inv=candidate.fee_invoice %}
+                        {% if not inv %}<span class="text-muted">No fee</span>
+                        {% else %}<a href="{% url 'invoice_detail' org_slug=org.slug pk=inv.pk %}" class="text-decoration-none">
+                            {% if inv.status == 'paid' %}<span class="badge bg-success-subtle text-success">Paid</span>
+                            {% elif inv.status == 'cancelled' %}<span class="badge bg-secondary-subtle text-secondary">Cancelled</span>
+                            {% elif inv.status == 'overdue' %}<span class="badge bg-danger-subtle text-danger">£{{ inv.amount }} overdue</span>
+                            {% else %}<span class="badge bg-warning-subtle text-warning-emphasis">£{{ inv.amount }} due</span>{% endif %}
+                        </a>{% endif %}
+                        {% endwith %}
+                    </td>
+                    {% endif %}
                     <td class="text-end pe-3 remove-cell">
                         {% if not candidate.progression_id %}
                         <button type="submit" form="remove-{{ candidate.pk }}" class="btn btn-sm btn-outline-secondary" title="Remove {{ candidate.member.name }}"

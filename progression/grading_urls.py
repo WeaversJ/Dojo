@@ -6,6 +6,7 @@ urlpatterns = [
     path('', views.GradingListView.as_view(), name='grading_event_list'),
     path('<int:pk>/', views.GradingDetailView.as_view(), name='grading_event_detail'),
     path('<int:pk>/edit/', views.GradingEditView.as_view(), name='grading_edit'),
+    path('<int:pk>/fees/', views.GradingFeesView.as_view(), name='grading_fees_invoice'),
     path('<int:pk>/delete/', views.GradingDeleteView.as_view(), name='grading_delete'),
     path('<int:pk>/sessions/add/', views.SessionAddView.as_view(), name='grading_event_session_add'),
     path('<int:pk>/sessions/<int:session_pk>/', views.SessionView.as_view(), name='grading_session'),

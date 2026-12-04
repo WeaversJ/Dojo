@@ -222,6 +222,14 @@ class Grading(models.Model):
     name = models.CharField(max_length=255)
     system = models.ForeignKey(ProgressionSystem, on_delete=models.PROTECT, related_name='gradings')
     notes = models.TextField(blank=True)
+    # What each candidate pays to grade (progression/fees.py): invoiced when they're entered.
+    fee = models.DecimalField(
+        max_digits=8, decimal_places=2, null=True, blank=True,
+        help_text='Charged to each person entered, as an invoice. Leave empty for a free grading.',
+    )
+    email_fee_invoices = models.BooleanField(
+        default=True, help_text='Email each grading fee invoice to the member (or their guardian) when it\'s raised.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -278,6 +286,10 @@ class GradingCandidate(models.Model):
     notes = models.TextField(blank=True, help_text="Examiner's notes.")
     progression = models.OneToOneField(
         MemberProgression, null=True, blank=True, on_delete=models.SET_NULL, related_name='grading_candidate',
+    )
+    fee_invoice = models.ForeignKey(
+        'billing.Invoice', null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+        help_text='The grading fee invoice raised when they were entered (progression/fees.py).',
     )
 
     def __str__(self):
