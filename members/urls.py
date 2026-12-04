@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import switch_views, views
 
 urlpatterns = [
     path('', views.MemberListView.as_view(), name='member_list'),
@@ -20,6 +20,7 @@ urlpatterns = [
     path('<int:pk>/syllabus/<int:item_pk>/toggle/', views.ToggleMemberSyllabusItemView.as_view(), name='member_syllabus_toggle'),
     path('<int:pk>/techniques/<int:technique_pk>/toggle/', views.ToggleTechniqueView.as_view(), name='member_technique_toggle'),
     path('import/', views.MemberImportView.as_view(), name='member_import'),
+    path('switch/', switch_views.SwitchView.as_view(), name='member_switch'),
     path('export/', views.MemberExportView.as_view(), name='member_export'),
     path('<int:pk>/notes/add/', views.AddMemberNoteView.as_view(), name='member_note_add'),
     path('<int:pk>/notes/<int:note_pk>/delete/', views.DeleteMemberNoteView.as_view(), name='member_note_delete'),

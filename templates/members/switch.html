@@ -1,0 +1,215 @@
+{% extends 'org/base.html' %}
+
+{% block title %}Switch to Dojo{% endblock %}
+{% block page_title %}Switch to Dojo{% endblock %}
+{% block page_subtitle %}Bring your members over from your old system in one go{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'org_import' org_slug=org.slug %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i> Import data</a>
+{% endblock %}
+
+{% block main_content %}
+<ol class="list-inline small text-muted mb-4">
+    <li class="list-inline-item {% if step == 'upload' %}fw-semibold text-body{% endif %}">1. Upload your export</li>
+    <li class="list-inline-item">›</li>
+    <li class="list-inline-item {% if step == 'match' %}fw-semibold text-body{% endif %}">2. Check the columns</li>
+    <li class="list-inline-item">›</li>
+    <li class="list-inline-item {% if step == 'preview' %}fw-semibold text-body{% endif %}">3. Check and import</li>
+</ol>
+
+{% if step == 'upload' %}
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <form method="post" enctype="multipart/form-data">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="upload">
+                    <label class="form-label fw-semibold small" for="source">Which system are you moving from?</label>
+                    <select name="source" id="source" class="form-select mb-3">
+                        {% for key, label in sources %}<option value="{{ key }}" {% if source == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                    <label class="form-label fw-semibold small" for="file">Your member export (CSV)</label>
+                    <input type="file" name="file" id="file" class="form-control mb-2" accept=".csv,text/csv,.txt" required>
+                    <p class="small text-muted">Upload it as it came out of your old system: there's no need to rename or reorder columns first. Nothing changes in Dojo until you've checked it and pressed Import.</p>
+                    <button type="submit" class="btn btn-dark">Next: check the columns</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white border-bottom py-3"><h6 class="mb-0">Switch in an afternoon</h6></div>
+            <div class="card-body small">
+                <ol class="ps-3 mb-3">
+                    <li class="mb-1"><strong>Set up your grades first</strong> (Settings → Progression, or a club template), so belts in your export can be matched to them.</li>
+                    <li class="mb-1"><strong>Export your members</strong> from your old system as CSV (see below).</li>
+                    <li class="mb-1"><strong>Upload it here</strong>, check the columns and the preview, and import.</li>
+                    <li class="mb-1"><strong>Add your classes and billing plans</strong>, then use the other imports for attendance, invoices and grade history if you want them.</li>
+                    <li><strong>Send portal links</strong> so members can check their details and sign your waiver.</li>
+                </ol>
+                <div class="border-top pt-3" data-guide="mindbody">
+                    <div class="fw-semibold mb-1">Exporting from Mindbody</div>
+                    Go to <em>Reports → Clients → Mailing lists</em>, list <em>All clients</em> with opt-in status <em>All clients</em>, and export it. Mindbody exports to Excel: open the file and save it as CSV. Belts are in a separate belt promotion report: export that too if you want grade history (Import data → Grade history).
+                </div>
+                <div class="border-top pt-3" data-guide="gymdesk">
+                    <div class="fw-semibold mb-1">Exporting from Gymdesk</div>
+                    Use the full customer export in <em>Settings → Members → Import / Export / Merge</em>. It includes visitors and leads as well as members: Dojo leaves out anyone whose status says they're a lead or visitor.
+                </div>
+                <div class="border-top pt-3" data-guide="mattrack">
+                    <div class="fw-semibold mb-1">Exporting from Mat Track</div>
+                    Look for an export on your members list. If you can't find one, ask Mat Track's support for a CSV of your members: under UK GDPR you're entitled to your club's data.
+                </div>
+                <div class="border-top pt-3" data-guide="1club">
+                    <div class="fw-semibold mb-1">Exporting from 1Club</div>
+                    Look for an export on your members list. If you can't find one, ask 1Club's support for a CSV of your members: under UK GDPR you're entitled to your club's data.
+                </div>
+                <div class="border-top pt-3" data-guide="bmaba">
+                    <div class="fw-semibold mb-1">Exporting from BMABA</div>
+                    Look for an export of your club's students in MyBMABA. If you can't find one, ask BMABA for a CSV of your students: under UK GDPR you're entitled to your club's data. Licence numbers and expiry dates come over if your export has them.
+                </div>
+                <div class="border-top pt-3" data-guide="other">
+                    <div class="fw-semibold mb-1">From any other system or a spreadsheet</div>
+                    Any CSV with a row of column headings works: one row per member, with whatever columns you have. In Excel or Google Sheets, use <em>Save as / Download → CSV</em>.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if step == 'match' or step == 'preview' %}
+<form method="post">
+{% csrf_token %}
+<input type="hidden" name="source" value="{{ source }}">
+<textarea name="raw_csv" hidden>{{ raw_csv }}</textarea>
+{% endif %}
+
+{% if step == 'match' %}
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-header bg-white border-bottom py-3">
+        <h6 class="mb-0">Which column is which?</h6>
+        <div class="small text-muted">{{ row_count }} row{{ row_count|pluralize }}{% if source_name %} from {{ source_name }}{% endif %}. Dojo has matched what it can from the column headings: check them, and choose any it missed.</div>
+    </div>
+    <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead class="table-light"><tr><th class="ps-3 small">In Dojo</th><th class="small">Column in your file</th><th class="small">First values</th></tr></thead>
+            <tbody>
+                {% for item in fields %}
+                <tr>
+                    <td class="ps-3 small fw-semibold">{{ item.field.label }}</td>
+                    <td style="min-width:14rem;">
+                        <select name="map_{{ item.field.key }}" class="form-select form-select-sm" aria-label="Column for {{ item.field.label }}">
+                            <option value="">Don't bring over</option>
+                            {% for i, heading in headings %}<option value="{{ i }}" {% if item.column == i %}selected{% endif %}>{{ heading|default:"(no heading)" }}</option>{% endfor %}
+                        </select>
+                    </td>
+                    <td class="small text-muted">{% for s in item.samples %}{{ s|truncatechars:30 }}{% if not forloop.last %} · {% endif %}{% empty %}—{% endfor %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if unmatched %}
+    <div class="card-footer bg-white small text-muted">Not brought over: {{ unmatched|join:", " }}. Choose one of these above if it holds something Dojo keeps.</div>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if step == 'match' or step == 'preview' %}
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body row g-3 small">
+        <div class="col-md-6">
+            <div class="fw-semibold mb-1">Dates in your file are</div>
+            <div class="form-check"><input class="form-check-input" type="radio" name="date_order" id="dmy" value="dmy" {% if date_order == 'dmy' %}checked{% endif %}><label class="form-check-label" for="dmy">Day first (31/12/2024, UK)</label></div>
+            <div class="form-check"><input class="form-check-input" type="radio" name="date_order" id="mdy" value="mdy" {% if date_order == 'mdy' %}checked{% endif %}><label class="form-check-label" for="mdy">Month first (12/31/2024, US)</label></div>
+            {% if not date_order_sure %}<div class="text-muted mt-1">Dojo couldn't tell from your dates, so check a few in the preview.</div>{% endif %}
+        </div>
+        <div class="col-md-6">
+            <div class="fw-semibold mb-1">Former members</div>
+            <div class="form-check"><input class="form-check-input" type="radio" name="include_former" id="active-only" value="0" {% if not include_former %}checked{% endif %}><label class="form-check-label" for="active-only">Only bring over current members</label></div>
+            <div class="form-check"><input class="form-check-input" type="radio" name="include_former" id="everyone" value="1" {% if include_former %}checked{% endif %}><label class="form-check-label" for="everyone">Bring former members too, marked inactive</label></div>
+            <div class="text-muted mt-1">Uses the Status column{% if 'status' not in mapping %}: choose it above{% endif %}. Leads, prospects and visitors are always left out.</div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if step == 'match' %}
+<button type="submit" name="action" value="preview" class="btn btn-dark">Next: preview</button>
+</form>
+{% endif %}
+
+{% if step == 'preview' %}
+{% for key, column in mapping.items %}<input type="hidden" name="map_{{ key }}" value="{{ column }}">{% endfor %}
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="fs-4 fw-semibold">{{ counts.importing }}</div><div class="small text-muted">to bring over{% if counts.former and include_former %}, {{ counts.former }} as former members{% endif %}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="fs-4 fw-semibold">{{ counts.already }}</div><div class="small text-muted">already in Dojo (same email, or name and birthday): left alone</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="fs-4 fw-semibold">{{ counts.leads|add:counts.skipped }}</div><div class="small text-muted">left out: leads, {% if not include_former %}former members, {% endif %}repeats or no name</div></div></div></div>
+    {% if grades_on %}<div class="col-6 col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><div class="fs-4 fw-semibold">{{ counts.graded }}</div><div class="small text-muted">with their grade matched</div></div></div></div>{% endif %}
+</div>
+
+{% if unmatched_ranks %}
+<div class="alert alert-warning small">
+    <strong>Grades that don't match yours:</strong> {{ unmatched_ranks|join:", " }}.
+    These members come over without a grade. Add these grades in Settings → Progression (with the same names) and preview again, or set them on each member's page afterwards.
+</div>
+{% endif %}
+
+<div class="card border-0 shadow-sm mb-3">
+    <div class="table-responsive" style="max-height:32rem;">
+        <table class="table table-sm align-middle mb-0">
+            <thead class="table-light" style="position:sticky;top:0;"><tr>
+                <th class="ps-3 small">Row</th><th class="small">Name</th><th class="small">What happens</th>
+                {% for f in shown %}<th class="small">{{ f.label }}</th>{% endfor %}
+            </tr></thead>
+            <tbody>
+                {% for row in rows %}
+                <tr {% if not row.importable or row.kind == 'former' and not include_former %}class="text-muted"{% endif %}>
+                    <td class="ps-3 small">{{ row.line }}</td>
+                    <td class="small fw-semibold">{{ row.name|default:"—" }}</td>
+                    <td class="small">
+                        {% if row.kind == 'lead' %}<span class="badge bg-secondary-subtle text-secondary">Lead: left out</span>
+                        {% elif row.duplicate_of == 'file' %}<span class="badge bg-secondary-subtle text-secondary">Repeat: left out</span>
+                        {% elif row.duplicate_of %}<span class="badge bg-secondary-subtle text-secondary">Already in Dojo</span>
+                        {% elif not row.name %}<span class="badge bg-secondary-subtle text-secondary">No name: left out</span>
+                        {% elif row.kind == 'former' and not include_former %}<span class="badge bg-secondary-subtle text-secondary">Former: left out</span>
+                        {% elif row.kind == 'former' %}<span class="badge bg-warning-subtle text-warning-emphasis">Former member</span>
+                        {% else %}<span class="badge bg-success-subtle text-success">New member</span>{% endif %}
+                        {% for p in row.problems %}<div class="text-warning-emphasis" style="font-size:.75rem;">{{ p }}</div>{% endfor %}
+                    </td>
+                    {% for cell in row.cells %}<td class="small{% if cell.muted %} text-muted{% endif %}">{{ cell.text|truncatechars:28 }}</td>{% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if more %}<div class="card-footer bg-white small text-muted">And {{ more }} more row{{ more|pluralize }}, not shown here but included.</div>{% endif %}
+</div>
+<div class="d-flex gap-2">
+    <button type="submit" name="action" value="preview" class="btn btn-outline-secondary">Preview again</button>
+    <button type="submit" name="action" value="import" class="btn btn-dark" {% if not counts.importing %}disabled{% endif %}
+            data-confirm="Bring {{ counts.importing }} member{{ counts.importing|pluralize }} over to Dojo?" data-confirm-button="Import">
+        Import {{ counts.importing }} member{{ counts.importing|pluralize }}
+    </button>
+</div>
+<p class="small text-muted mt-2">Changed your mind about a column? <button type="submit" name="action" value="upload" class="btn btn-link btn-sm p-0 align-baseline">Go back to the columns</button> (Dojo will match them again).</p>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+    var select = document.getElementById('source');
+    if (!select) return;
+    function show() {
+        document.querySelectorAll('[data-guide]').forEach(function (el) {
+            el.hidden = el.dataset.guide !== select.value;
+        });
+    }
+    select.addEventListener('change', show);
+    show();
+})();
+</script>
+{% endblock %}
