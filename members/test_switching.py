@@ -76,6 +76,41 @@ class MatchingTests(SwitchTestBase):
     def fields(self):
         return switching.available_fields(self.org)
 
+    def named(self, headings):
+        return {key: headings[i] for key, i in switching.match_columns(headings, self.fields()).items()}
+
+    def test_second_emergency_contact(self):
+        for first_name, first_phone, second_name, second_phone in (
+            ('Emergency Contact Name', 'Emergency Contact Phone', 'Emergency Contact 2 Name', 'Emergency Contact 2 Phone'),
+            ('Emergency Contact 1', 'Emergency Contact 1 Number', 'Emergency Contact 2', 'Emergency Contact 2 Number'),
+            ('Emergency Contact', 'Emergency Phone', 'Second Emergency Contact', 'Second Emergency Phone'),
+            ('ICE Name', 'ICE Phone', 'ICE 2 Name', 'ICE 2 Phone'),
+            ('Emergency Contact Name', 'Emergency Contact Mobile', 'Secondary Emergency Contact Name',
+             'Secondary Emergency Contact Mobile'),   # no exact heading for these: matched loosely
+        ):
+            with self.subTest(second_name):
+                named = self.named(['Name', second_phone, second_name, first_phone, first_name])
+                self.assertEqual((named.get('emergency_contact_name'), named.get('emergency_contact_phone'),
+                                  named.get('emergency_contact_2_name'), named.get('emergency_contact_2_phone')),
+                                 (first_name, first_phone, second_name, second_phone))
+
+    def test_emergency_contact_relationship_isnt_their_name(self):
+        named = self.named(['Name', 'Emergency Contact Relationship', 'Emergency Contact Name'])
+        self.assertEqual(named['emergency_contact_name'], 'Emergency Contact Name')
+        named = self.named(['Name', 'Emergency Contact Relationship', 'Second Emergency Contact Email'])
+        self.assertNotIn('emergency_contact_name', named)
+        self.assertNotIn('emergency_contact_2_name', named)
+
+    def test_a_second_contact_alone_isnt_taken_as_the_first(self):
+        named = self.named(['Name', 'Emergency Contact 2 Name', 'Emergency Contact 2 Mobile'])
+        self.assertNotIn('emergency_contact_name', named)
+        self.assertNotIn('emergency_contact_phone', named)
+        self.assertEqual(named['emergency_contact_2_phone'], 'Emergency Contact 2 Mobile')
+
+    def test_second_contact_left_out_when_the_club_has_it_switched_off(self):
+        self.org.set_optional_fields({'emergency_contact_2': False})
+        self.assertNotIn('emergency_contact_2_name', [f.key for f in self.fields()])
+
     def test_mindbody_style_columns(self):
         headings, _ = switching.parse(MINDBODY_STYLE)
         mapping = switching.match_columns(headings, self.fields())
@@ -332,3 +367,18 @@ class CustomFieldTests(SwitchTestBase):
         self.assertContains(preview, 'Kit size &quot;L&quot; isn&#x27;t one of its choices (S, M)')
         self.submit(CUSTOM_STYLE, 'import')
         self.assertEqual(Member.objects.get(first_name='Ben').custom_field_values, {})
+
+
+class SecondContactImportTests(SwitchTestBase):
+    def test_both_emergency_contacts_come_over(self):
+        text = ('Name,Emergency Contact Name,Emergency Contact Phone,Emergency Contact 2 Name,Emergency Contact 2 Phone\n'
+                'Ava Jones,Tom Jones,07700 900020,Gwen Jones,07700 900021\n')
+        first = self.upload(text)
+        self.assertContains(first, 'Second emergency contact phone')
+        preview = self.submit(text, 'preview')
+        self.assertContains(preview, 'Gwen Jones')
+        self.submit(text, 'import')
+        ava = Member.objects.get(name='Ava Jones')
+        self.assertEqual((ava.emergency_contact_name, ava.emergency_contact_phone,
+                          ava.emergency_contact_2_name, ava.emergency_contact_2_phone),
+                         ('Tom Jones', '07700 900020', 'Gwen Jones', '07700 900021'))

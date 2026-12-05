@@ -65,7 +65,23 @@ FIELDS = (
     Field('emergency_contact_phone', 'Emergency contact phone', ('emergency phone', 'emergency contact phone',
                                                                   'emergency contact number', 'emergency number',
                                                                   'ice phone', 'ice number',
-                                                                  'emergency contact 1 phone')),
+                                                                  'emergency contact 1 phone',
+                                                                  'emergency contact 1 number',
+                                                                  'emergency contact mobile', 'emergency mobile')),
+    Field('emergency_contact_2_name', 'Second emergency contact',
+          ('emergency contact 2', 'emergency contact 2 name', 'emergency contact name 2', 'emergency name 2',
+           'second emergency contact', 'second emergency contact name', 'secondary emergency contact',
+           'secondary emergency contact name', 'alternative emergency contact', 'alternate emergency contact',
+           'other emergency contact', 'emergency contact two', 'ice 2', 'ice 2 name', 'ice name 2'),
+          'emergency_contact_2'),
+    Field('emergency_contact_2_phone', 'Second emergency contact phone',
+          ('emergency contact 2 phone', 'emergency contact 2 number', 'emergency contact phone 2',
+           'emergency contact number 2', 'emergency phone 2', 'emergency number 2', 'second emergency contact phone',
+           'second emergency contact number', 'second emergency phone', 'second emergency number',
+           'secondary emergency contact phone', 'secondary emergency contact number', 'secondary emergency phone',
+           'alternative emergency phone', 'alternative emergency number', 'alternate emergency phone',
+           'emergency contact 2 mobile', 'ice 2 phone', 'ice 2 number', 'ice phone 2', 'ice number 2'),
+          'emergency_contact_2'),
     Field('guardian_name', 'Parent or guardian', ('parent', 'parent name', 'guardian', 'guardian name',
                                                   'parent guardian', 'parent guardian name', 'parent or guardian',
                                                   'responsible party', 'parent 1', 'parent 1 name', 'mother',
@@ -190,6 +206,11 @@ def match_columns(headings, fields):
     return mapping
 
 
+SECOND_WORDS = {'2', 'two', 'second', 'secondary', 'alternative', 'alternate', 'other', 'backup'}
+PHONE_WORDS = {'phone', 'number', 'mobile', 'tel', 'telephone', 'cell', 'no'}
+NOT_A_NAME = {'relationship', 'relation', 'email', 'address', 'postcode'}
+
+
 def _loosely(name, f):
     """A heading that contains one of the field's headings as whole words, e.g. 'Client Mobile Number'."""
     words = f' {name} '
@@ -197,6 +218,15 @@ def _loosely(name, f):
         return False   # too easily confused ("Emergency Contact Name", "Payment Status")
     if f.key.startswith('emergency') != ('emergency' in name or 'ice' in name.split()):
         return False
+    if f.key.startswith('emergency') and (f.key.startswith('emergency_contact_2')
+                                          != bool(SECOND_WORDS & set(name.split()))):
+        return False   # "Emergency Contact 2 Phone" is the second contact's, never the first's (and the reverse)
+    if f.key.startswith('emergency'):
+        words_in = set(name.split())
+        if f.key.endswith('_phone'):   # any phone word makes it the number: "Emergency Contact Mobile"
+            return bool(PHONE_WORDS & words_in)
+        if PHONE_WORDS & words_in or NOT_A_NAME & words_in:
+            return False   # "Emergency Contact Relationship" isn't their name
     return any(len(h) > 3 and f' {h} ' in words for h in f.headings)
 
 
@@ -426,7 +456,8 @@ def read_rows(org, rows, mapping, date_order, custom=()):
         row.values.update(first_name=first[:100], surname=surname[:100],
                           name=' '.join(p for p in (first, surname) if p)[:200])
         for key in ('preferred_name', 'phone', 'address_line1', 'address_line2', 'city', 'county', 'postcode',
-                    'emergency_contact_name', 'emergency_contact_phone', 'guardian_name', 'guardian_phone',
+                    'emergency_contact_name', 'emergency_contact_phone',
+                    'emergency_contact_2_name', 'emergency_contact_2_phone', 'guardian_name', 'guardian_phone',
                     'medical_info', 'licence_number', 'notes'):
             if raw.get(key):
                 row.values[key] = raw[key]
@@ -533,6 +564,8 @@ def import_rows(org, rows, include_former, user=None, custom=()):
                 city=v.get('city', '')[:100], county=v.get('county', '')[:100], postcode=v.get('postcode', '')[:20],
                 emergency_contact_name=v.get('emergency_contact_name', '')[:200],
                 emergency_contact_phone=v.get('emergency_contact_phone', '')[:30],
+                emergency_contact_2_name=v.get('emergency_contact_2_name', '')[:255],
+                emergency_contact_2_phone=v.get('emergency_contact_2_phone', '')[:30],
                 medical_info=v.get('medical_info', ''),
                 licence_number=v.get('licence_number', '')[:100], licence_expiry=v.get('licence_expiry'),
                 is_active=row.kind != 'former',
