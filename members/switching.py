@@ -18,15 +18,6 @@ from datetime import date, datetime
 from django.db import transaction
 from django.utils import timezone
 
-SOURCES = (
-    ('mindbody', 'Mindbody'),
-    ('gymdesk', 'Gymdesk'),
-    ('mattrack', 'Mat Track'),
-    ('1club', '1Club'),
-    ('bmaba', 'BMABA'),
-    ('other', 'Another system or a spreadsheet'),
-)
-SOURCE_NAMES = dict(SOURCES)
 
 MAX_BYTES = 5 * 1024 * 1024
 
@@ -372,13 +363,13 @@ def match_rank(text, stages):
 
 # ── Importing ─────────────────────────────────────────────────────────────
 
-def import_rows(org, rows, include_former, source, user=None):
+def import_rows(org, rows, include_former, user=None):
     """Create the members (with guardian and grade). Returns a summary dict."""
     from progression.models import MemberProgression, ProgressionSystem
 
     from .models import Guardian, Member, MemberNote
     today = timezone.localdate()
-    label = SOURCE_NAMES.get(source, 'another system')
+    label = 'your old system'
     created = former = graded = 0
     defaults = []
     if org.has_feature('grades'):

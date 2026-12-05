@@ -47,8 +47,8 @@ class SwitchTestBase(TestCase):
         self.client.force_login(self.admin)
         self.url = reverse('member_switch', kwargs={'org_slug': self.org.slug})
 
-    def upload(self, text, source='other', encoding='utf-8'):
-        return self.client.post(self.url, {'action': 'upload', 'source': source,
+    def upload(self, text, encoding='utf-8'):
+        return self.client.post(self.url, {'action': 'upload',
                                            'file': SimpleUploadedFile('export.csv', text.encode(encoding))})
 
     def mapping_from(self, response):
@@ -56,9 +56,9 @@ class SwitchTestBase(TestCase):
         return {f'map_{item["field"].key}': '' if item['column'] is None else str(item['column'])
                 for item in response.context['fields']}
 
-    def submit(self, text, action, source='other', include_former='0', date_order=None, **mapping):
-        first = self.upload(text, source)
-        data = {'action': action, 'source': source, 'raw_csv': text, 'include_former': include_former,
+    def submit(self, text, action, include_former='0', date_order=None, **mapping):
+        first = self.upload(text)
+        data = {'action': action, 'raw_csv': text, 'include_former': include_former,
                 'date_order': date_order or first.context['date_order'], **self.mapping_from(first), **mapping}
         return self.client.post(self.url, data, follow=action == 'import')
 
@@ -139,7 +139,7 @@ class MatchingTests(SwitchTestBase):
 
 class FileTests(SwitchTestBase):
     def test_excel_files_and_empty_files_are_explained(self):
-        response = self.client.post(self.url, {'action': 'upload', 'source': 'other',
+        response = self.client.post(self.url, {'action': 'upload',
                                                 'file': SimpleUploadedFile('export.xlsx', b'PK\x03\x04rest')})
         self.assertContains(response, 'save it as CSV first', status_code=400)
         self.assertContains(self.upload('First Name,Last Name\n'), 'nobody in it', status_code=400)
@@ -153,14 +153,14 @@ class FileTests(SwitchTestBase):
 
 class ImportTests(SwitchTestBase):
     def test_match_step_shows_the_guess_and_samples(self):
-        response = self.upload(GYMDESK_STYLE, 'gymdesk')
+        response = self.upload(GYMDESK_STYLE)
         self.assertContains(response, 'Which column is which?')
-        self.assertContains(response, 'from Gymdesk')
+        self.assertContains(response, 'rows. Dojo has matched')
         self.assertContains(response, 'Asthma: inhaler in bag')
         self.assertContains(response, '<option value="7" selected>Rank</option>', html=True)
 
     def test_preview_says_what_will_happen_and_changes_nothing(self):
-        response = self.submit(GYMDESK_STYLE, 'preview', 'gymdesk')
+        response = self.submit(GYMDESK_STYLE, 'preview')
         counts = response.context['counts']
         self.assertEqual((counts['importing'], counts['leads'], counts['graded']), (2, 1, 2))
         self.assertContains(response, 'Lead: left out')
@@ -168,7 +168,7 @@ class ImportTests(SwitchTestBase):
         self.assertFalse(Member.objects.exists())
 
     def test_gymdesk_style_import(self):
-        response = self.submit(GYMDESK_STYLE, 'import', 'gymdesk')
+        response = self.submit(GYMDESK_STYLE, 'import')
         self.assertContains(response, '2 members brought over, 2 with their grade.')
         ola = Member.objects.get(email='ola@example.com')
         self.assertEqual((ola.first_name, ola.surname, ola.date_of_birth, ola.joined_date),
@@ -180,11 +180,11 @@ class ImportTests(SwitchTestBase):
         self.assertEqual(MemberProgression.objects.get(member=ola).stage.name, 'Blue Belt')
         ben = Member.objects.get(email='ben@example.com')
         self.assertEqual([p.stage.name for p in ben.progressions.all()], ['Purple Belt'])
-        self.assertIn('Brought over from Gymdesk', ben.notes.get().body)
+        self.assertIn('Brought over from your old system', ben.notes.get().body)
         self.assertFalse(Member.objects.filter(email='cy@example.com').exists())
 
     def test_us_dates_and_former_members(self):
-        self.submit(MINDBODY_STYLE, 'import', 'mindbody', include_former='1')
+        self.submit(MINDBODY_STYLE, 'import', include_former='1')
         ava = Member.objects.get(first_name='Ava')
         self.assertEqual((ava.date_of_birth, ava.joined_date, ava.postcode, ava.phone),
                          (date(2012, 3, 14), date(2023, 9, 1), 'CF10 1AA', '07700 900001'))
@@ -193,7 +193,7 @@ class ImportTests(SwitchTestBase):
         self.assertFalse(Member.objects.filter(first_name='Mia').exists())   # a prospect
 
     def test_former_members_left_out_unless_asked(self):
-        self.submit(MINDBODY_STYLE, 'import', 'mindbody')
+        self.submit(MINDBODY_STYLE, 'import')
         self.assertEqual(list(Member.objects.values_list('first_name', flat=True)), ['Ava'])
 
     def test_licences_and_whole_names(self):
@@ -208,11 +208,11 @@ class ImportTests(SwitchTestBase):
     def test_people_already_in_dojo_and_repeats_are_left_alone(self):
         Member.objects.create(organisation=self.org, name='Existing Person', email='OLA@example.com')
         text = GYMDESK_STYLE + 'Ben,Hall,ben@example.com,,,,Active,,,,,,\n'
-        response = self.submit(text, 'preview', 'gymdesk')
+        response = self.submit(text, 'preview')
         self.assertEqual(response.context['counts']['already'], 1)
         self.assertContains(response, 'Already in Dojo')
         self.assertContains(response, 'Appears earlier in the file too')
-        self.submit(text, 'import', 'gymdesk')
+        self.submit(text, 'import')
         self.assertEqual(Member.objects.filter(email='ben@example.com').count(), 1)
         self.assertEqual(Member.objects.filter(email__iexact='ola@example.com').count(), 1)
 
@@ -246,6 +246,13 @@ class AccessTests(SwitchTestBase):
         OrganisationMember.objects.create(user=coach, organisation=self.org, role='coach')
         self.client.force_login(coach)
         self.assertIn(self.client.get(self.url).status_code, (302, 403))
+
+    def test_upload_page_is_a_quick_switch_with_every_export_guide(self):
+        page = self.client.get(self.url)
+        self.assertContains(page, 'Quick switch')
+        self.assertNotContains(page, 'Which system are you moving from?')
+        for name in ('Mindbody', 'Gymdesk', 'Mat Track', '1Club', 'BMABA'):
+            self.assertContains(page, f'<summary class="fw-semibold">Exporting from {name}</summary>', html=True)
 
     def test_import_data_page_links_to_it(self):
         page = self.client.get(reverse('org_import', kwargs={'org_slug': self.org.slug}))

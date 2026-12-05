@@ -14,20 +14,16 @@ class SwitchView(OrgAdminMixin, View):
     template_name = 'members/switch.html'
 
     def get(self, request, org_slug):
-        return self.page(request, 'upload', source=request.GET.get('from', ''))
+        return self.page(request, 'upload')
 
     def page(self, request, step, status=200, **context):
-        source = context.get('source') or ''
         return render(request, self.template_name, {
             'org': self.org, 'org_membership': self.org_membership, 'step': step,
-            'sources': switching.SOURCES, 'source': source if source in switching.SOURCE_NAMES else '',
-            'source_name': switching.SOURCE_NAMES.get(source, ''),
             'grades_on': self.org.has_feature('grades'),
             **context,
         }, status=status)
 
     def post(self, request, org_slug):
-        source = request.POST.get('source', '')
         action = request.POST.get('action', 'upload')
         try:
             if 'file' in request.FILES:
@@ -37,7 +33,7 @@ class SwitchView(OrgAdminMixin, View):
             headings, rows = switching.parse(text)
         except switching.FileError as error:
             messages.error(request, str(error))
-            return self.page(request, 'upload', status=400, source=source)
+            return self.page(request, 'upload', status=400)
 
         fields = switching.available_fields(self.org)
         date_columns = []
@@ -54,7 +50,7 @@ class SwitchView(OrgAdminMixin, View):
         date_order = request.POST.get('date_order') if request.POST.get('date_order') in ('dmy', 'mdy') else guessed_order
         include_former = request.POST.get('include_former') == '1'
         context = {
-            'source': source, 'raw_csv': text, 'headings': list(enumerate(headings)), 'row_count': len(rows),
+            'raw_csv': text, 'headings': list(enumerate(headings)), 'row_count': len(rows),
             'date_order': date_order, 'date_order_sure': sure, 'include_former': include_former,
             'mapping': mapping,
         }
@@ -69,7 +65,7 @@ class SwitchView(OrgAdminMixin, View):
 
         read = switching.read_rows(self.org, rows, mapping, date_order)
         if action == 'import':
-            result = switching.import_rows(self.org, read, include_former, source, request.user)
+            result = switching.import_rows(self.org, read, include_former, request.user)
             text = f'{result["created"]} member{"s" if result["created"] != 1 else ""} brought over'
             if result['former']:
                 text += f' ({result["former"]} of them as former members)'
