@@ -49,33 +49,46 @@ class SwitchView(OrgAdminMixin, View):
         guessed_order, sure = switching.guess_date_order(rows, date_columns)
         date_order = request.POST.get('date_order') if request.POST.get('date_order') in ('dmy', 'mdy') else guessed_order
         include_former = request.POST.get('include_former') == '1'
+        custom, offers = switching.custom_plan(self.org, headings, rows, mapping, request.POST, action == 'upload', date_order)
         context = {
             'raw_csv': text, 'headings': list(enumerate(headings)), 'row_count': len(rows),
             'date_order': date_order, 'date_order_sure': sure, 'include_former': include_former,
-            'mapping': mapping,
+            'mapping': mapping, 'custom': custom,
+            'new_custom': [o for o in offers if o['picked'] and any(c.column == o['column'] for c in custom)],
         }
         if action == 'upload' or ('full_name' not in mapping and 'first_name' not in mapping and 'surname' not in mapping):
             if action != 'upload':
                 messages.error(request, 'Choose which column has their name.')
+            from .models import CustomField
+            mapped = {c.existing.pk: c.column for c in custom if c.existing is not None}
             return self.page(request, 'match', **context, fields=[
                 {'field': f, 'column': mapping.get(f.key),
-                 'samples': [r[mapping[f.key]] for r in rows if r[mapping[f.key]].strip()][:3] if f.key in mapping else []}
+                 'samples': switching.column_values(rows, mapping[f.key])[:3] if f.key in mapping else []}
                 for f in fields
-            ], unmatched=[h for i, h in enumerate(headings) if i not in mapping.values() and h])
+            ], custom_fields=[
+                {'field': cf, 'column': mapped.get(cf.pk), 'kind': switching.CUSTOM_TYPE_KEYS.get(cf.field_type, '').lower(),
+                 'samples': switching.column_values(rows, mapped[cf.pk])[:3] if cf.pk in mapped else []}
+                for cf in CustomField.objects.filter(organisation=self.org)
+            ], offers=[o for o in offers if not o['empty'] or o['picked']],
+                custom_types=switching.CUSTOM_TYPES)
 
-        read = switching.read_rows(self.org, rows, mapping, date_order)
+        read = switching.read_rows(self.org, rows, mapping, date_order, custom)
         if action == 'import':
-            result = switching.import_rows(self.org, read, include_former, request.user)
+            result = switching.import_rows(self.org, read, include_former, request.user, custom)
             text = f'{result["created"]} member{"s" if result["created"] != 1 else ""} brought over'
             if result['former']:
                 text += f' ({result["former"]} of them as former members)'
             if result['graded']:
                 text += f', {result["graded"]} with their grade'
+            if result['custom_fields_made']:
+                made = result['custom_fields_made']
+                text += f'. {made} new custom field{"s" if made != 1 else ""} made (Settings → Custom fields)'
             messages.success(request, text + '. Each has a note saying where they came from.')
             return redirect('member_list', org_slug=self.org.slug)
 
         counts = switching.summary(read, include_former)
         shown = [switching.FIELDS_BY_KEY[k] for k in mapping if k not in ('full_name', 'first_name', 'surname', 'status')]
+        shown += custom
         for row in read[:PREVIEW_ROWS]:
             row.cells = [switching.cell(row, f.key) for f in shown]
         unmatched_ranks = sorted({r.values['rank'] for r in read if r.values.get('rank') and r.stage is None

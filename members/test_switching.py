@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from members import switching
-from members.models import Guardian, Member
+from members.models import CustomField, Guardian, Member
 from organisations.features import FEATURES_BY_KEY
 from organisations.models import Organisation, OrganisationMember
 from progression.models import MemberProgression, ProgressionStage, ProgressionSystem
@@ -24,6 +24,12 @@ GYMDESK_STYLE = """First Name,Last Name,Email,Phone,Birthday,Member Since,Status
 Ola,Nowak,ola@example.com,07700 900010,2014-05-02,2022-09-10,Active,Blue,Piotr Nowak,07700 900011,Piotr Nowak,piotr@example.com,Asthma: inhaler in bag
 Ben,Hall,ben@example.com,07700 900012,1988-01-20,2021-01-05,Active,Purple Belt - 2 Stripes,,,,,
 Cy,Day,cy@example.com,,,,Lead,,,,,,
+"""
+CUSTOM_STYLE = """First Name,Last Name,Photo Consent,Kit Size,Insurance Renewed,Club ID
+Ava,Jones,Yes,M,05/01/2026,A1
+Ben,Hall,No,L,,A2
+Cy,Day,maybe,M,12/01/2026,A3
+Dee,Ash,y,L,,A4
 """
 BMABA_STYLE = """Student Name;DOB;Licence No;Licence Expiry;Address 1;Town;Postcode;Medical Conditions;Notes
 Ella Rhys;21/06/2015;BM-12345;31/03/2027;4 Mill Lane;Newport;NP20 1AB;None;Prefers Thursday class
@@ -53,8 +59,11 @@ class SwitchTestBase(TestCase):
 
     def mapping_from(self, response):
         """The column choices the match step pre-filled, as the form would post them."""
-        return {f'map_{item["field"].key}': '' if item['column'] is None else str(item['column'])
+        data = {f'map_{item["field"].key}': '' if item['column'] is None else str(item['column'])
                 for item in response.context['fields']}
+        data.update({f'map_cf_{item["field"].pk}': '' if item['column'] is None else str(item['column'])
+                     for item in response.context['custom_fields']})
+        return data
 
     def submit(self, text, action, include_former='0', date_order=None, **mapping):
         first = self.upload(text)
@@ -180,7 +189,7 @@ class ImportTests(SwitchTestBase):
         self.assertEqual(MemberProgression.objects.get(member=ola).stage.name, 'Blue Belt')
         ben = Member.objects.get(email='ben@example.com')
         self.assertEqual([p.stage.name for p in ben.progressions.all()], ['Purple Belt'])
-        self.assertIn('Brought over from your old system', ben.notes.get().body)
+        self.assertIn('Brought over from your old platform', ben.notes.get().body)
         self.assertFalse(Member.objects.filter(email='cy@example.com').exists())
 
     def test_us_dates_and_former_members(self):
@@ -257,4 +266,69 @@ class AccessTests(SwitchTestBase):
     def test_import_data_page_links_to_it(self):
         page = self.client.get(reverse('org_import', kwargs={'org_slug': self.org.slug}))
         self.assertContains(page, self.url)
-        self.assertContains(page, 'Moving from Mindbody, Gymdesk, Mat Track, 1Club or BMABA?')
+        self.assertContains(page, 'Moving from an old platform?')
+
+
+class CustomFieldTests(SwitchTestBase):
+    def offers(self, response):
+        return {o['heading']: o for o in response.context['offers']}
+
+    def test_columns_with_no_dojo_field_are_offered_with_a_guessed_kind(self):
+        offers = self.offers(self.upload(CUSTOM_STYLE))
+        self.assertEqual({h: o['type'] for h, o in offers.items()},
+                         {'Photo Consent': 'text', 'Kit Size': 'select', 'Insurance Renewed': 'date', 'Club ID': 'text'})
+        self.assertFalse(any(o['picked'] for o in offers.values()))   # nothing made unless ticked
+        self.assertNotIn('First Name', offers)
+
+    def test_yes_no_columns_are_guessed(self):
+        offers = self.offers(self.upload('Name,Photo OK\nA B,Yes\nC D,no\nE F,\n'))
+        self.assertEqual(offers['Photo OK']['type'], 'boolean')
+
+    def test_an_existing_custom_field_is_matched_and_filled(self):
+        photo = CustomField.objects.create(organisation=self.org, name='Photo consent', field_type='boolean')
+        first = self.upload(CUSTOM_STYLE)
+        self.assertContains(first, 'Your custom field')
+        self.assertEqual([i['column'] for i in first.context['custom_fields']], [2])
+        self.assertNotIn('Photo Consent', self.offers(first))
+        preview = self.submit(CUSTOM_STYLE, 'preview')
+        self.assertContains(preview, 'Photo consent &quot;maybe&quot; isn&#x27;t a yes or a no')
+        self.submit(CUSTOM_STYLE, 'import')
+        values = {m.first_name: m.custom_field_values.get(str(photo.pk)) for m in Member.objects.filter(organisation=self.org)}
+        self.assertEqual(values, {'Ava': True, 'Ben': False, 'Cy': None, 'Dee': True})
+
+    def test_a_column_can_go_into_any_existing_field(self):
+        kit = CustomField.objects.create(organisation=self.org, name='Shirt', field_type='select', options=['M', 'L'])
+        self.submit(CUSTOM_STYLE, 'import', **{f'map_cf_{kit.pk}': '3'})
+        self.assertEqual(Member.objects.get(first_name='Ben').custom_field_values, {str(kit.pk): 'L'})
+
+    def test_ticked_columns_become_new_custom_fields_on_import(self):
+        choices = {'new_cf_3': '1', 'new_cf_name_3': 'Kit size', 'new_cf_type_3': 'select',
+                   'new_cf_4': '1', 'new_cf_name_4': 'Insurance renewed', 'new_cf_type_4': 'date',
+                   'new_cf_name_5': 'Club ID', 'new_cf_type_5': 'text'}   # not ticked
+        preview = self.submit(CUSTOM_STYLE, 'preview', date_order='dmy', **choices)
+        self.assertFalse(CustomField.objects.exists())   # nothing made until Import
+        self.assertContains(preview, '<th class="small">Kit size (new field)</th>', html=True)
+        self.assertContains(preview, '<input type="hidden" name="new_cf_name_3" value="Kit size">', html=True)
+        response = self.submit(CUSTOM_STYLE, 'import', date_order='dmy', **choices)
+        self.assertContains(response, '2 new custom fields made')
+        kit = CustomField.objects.get(name='Kit size')
+        renewed = CustomField.objects.get(name='Insurance renewed')
+        self.assertEqual((kit.field_type, kit.options, renewed.field_type), ('select', ['M', 'L'], 'date'))
+        self.assertFalse(CustomField.objects.filter(name='Club ID').exists())
+        self.assertEqual(Member.objects.get(first_name='Ava').custom_field_values,
+                         {str(kit.pk): 'M', str(renewed.pk): '2026-01-05'})
+        self.assertEqual(Member.objects.get(first_name='Ben').custom_field_values, {str(kit.pk): 'L'})
+
+    def test_a_new_field_named_like_an_existing_one_uses_it(self):
+        kit = CustomField.objects.create(organisation=self.org, name='Kit size', field_type='text')
+        self.submit(CUSTOM_STYLE, 'import', **{f'map_cf_{kit.pk}': '', 'new_cf_3': '1',
+                                                'new_cf_name_3': 'kit size', 'new_cf_type_3': 'select'})
+        self.assertEqual(CustomField.objects.count(), 1)
+        self.assertEqual(Member.objects.get(first_name='Ava').custom_field_values, {str(kit.pk): 'M'})
+
+    def test_values_that_arent_a_choice_are_left_out(self):
+        kit = CustomField.objects.create(organisation=self.org, name='Kit size', field_type='select', options=['S', 'M'])
+        preview = self.submit(CUSTOM_STYLE, 'preview')
+        self.assertContains(preview, 'Kit size &quot;L&quot; isn&#x27;t one of its choices (S, M)')
+        self.submit(CUSTOM_STYLE, 'import')
+        self.assertEqual(Member.objects.get(first_name='Ben').custom_field_values, {})

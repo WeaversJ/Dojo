@@ -1,5 +1,5 @@
 """
-"Switch to Dojo": bring members over from another system's member export (Mindbody, Gymdesk, Mat
+"Switch to Dojo": bring members over from an old platform's member export (Mindbody, Gymdesk, Mat
 Track, 1Club, BMABA or any spreadsheet) in one go.
 
 Exports differ between systems and change over time, so nothing here depends on one exact layout.
@@ -103,6 +103,14 @@ FORMER_WORDS = ('inactive', 'cancelled', 'canceled', 'expired', 'lapsed', 'forme
                 'archived', 'deleted', 'no', 'false', '0', 'quit', 'left')
 
 
+# Custom fields: columns Dojo has no standard field for (photo consent, kit size...).
+CUSTOM_TYPES = (('boolean', 'Yes or no'), ('text', 'Text'), ('date', 'Date'), ('select', 'Pick from a list'))
+CUSTOM_TYPE_KEYS = dict(CUSTOM_TYPES)
+YES_WORDS = ('yes', 'y', 'true', '1', 'x', 'ok', 'agreed', 'given', 'consent', 'consented', 'granted', 'signed', 'done')
+NO_WORDS = ('no', 'n', 'false', '0', 'declined', 'refused', 'withheld', 'not given', 'no consent', 'not signed')
+SELECT_MAX_OPTIONS = 12
+
+
 def normalise(text):
     """'E-mail Address ' -> 'e mail address': lower case, words only."""
     return ' '.join(re.sub(r'[^0-9a-z]+', ' ', (text or '').lower()).split())
@@ -192,6 +200,125 @@ def _loosely(name, f):
     return any(len(h) > 3 and f' {h} ' in words for h in f.headings)
 
 
+# ── Custom fields ──────────────────────────────────────────────────────────
+
+@dataclass
+class Custom:
+    """A column brought into a custom field: one the club already has (`existing`), or a new one to make."""
+    key: str                 # 'cf<pk>' for an existing field, 'new<column>' for a new one
+    name: str
+    type: str
+    column: int
+    existing: object = None  # the CustomField
+    options: list = field(default_factory=list)
+
+    @property
+    def label(self):
+        return self.name if self.existing is not None else f'{self.name} (new field)'
+
+
+def yes_no(text):
+    """True, False, or None when the text isn't a yes or a no."""
+    words = normalise(text)
+    if words in YES_WORDS or text.strip() in ('✓', '✔'):
+        return True
+    if words in NO_WORDS or text.strip() in ('✗', '✘'):
+        return False
+    return None
+
+
+def column_values(rows, column):
+    return [r[column].strip() for r in rows if column < len(r) and r[column].strip()]
+
+
+def guess_type(values, date_order):
+    """What kind of custom field a column's values look like."""
+    if not values:
+        return 'text'
+    if all(yes_no(v) is not None for v in values):
+        return 'boolean'
+    if all(parse_date(v, date_order) for v in values):
+        return 'date'
+    distinct = {v.lower() for v in values}
+    if (len(distinct) <= SELECT_MAX_OPTIONS and len(values) >= 2 * len(distinct)
+            and not all(re.fullmatch(r'[\d.,£$€ -]+', v) for v in values)):
+        return 'select'
+    return 'text'
+
+
+def options_from(values):
+    """The choices for a new pick-from-a-list field: each different value, in the order they first appear."""
+    seen, options = set(), []
+    for v in values:
+        if v.lower() not in seen:
+            seen.add(v.lower())
+            options.append(v[:100])
+    return options
+
+
+def custom_plan(org, headings, rows, mapping, post, matching, date_order):
+    """
+    (chosen, offers): the Custom columns to bring over, and every column with no standard field, for the
+    "make a custom field" choices. `matching` is the first look at the file: existing custom fields are
+    matched to columns with the same heading, and no new fields are chosen yet.
+    """
+    from .models import CustomField
+    existing = list(CustomField.objects.filter(organisation=org))
+    by_name = {normalise(cf.name): cf for cf in existing}
+    names = [normalise(h) for h in headings]
+    used = set(mapping.values())
+    chosen = []
+    for cf in existing:
+        if matching:
+            column = next((i for i, n in enumerate(names) if n and n == normalise(cf.name) and i not in used), None)
+        else:
+            value = post.get(f'map_cf_{cf.pk}', '')
+            column = int(value) if value.isdigit() and int(value) < len(headings) and int(value) not in used else None
+        if column is not None:
+            used.add(column)
+            chosen.append(Custom(f'cf{cf.pk}', cf.name, cf.field_type, column, cf, list(cf.options or [])))
+    taken = {c.existing.pk for c in chosen}
+    offers = []
+    for i, heading in enumerate(headings):
+        if i in used:
+            continue
+        values = column_values(rows, i)
+        guessed = guess_type(values, date_order)
+        name = (post.get(f'new_cf_name_{i}', '') if not matching else '').strip()[:255] or heading.strip()[:255]
+        kind = post.get(f'new_cf_type_{i}') if not matching else ''
+        kind = kind if kind in CUSTOM_TYPE_KEYS else guessed
+        picked = not matching and post.get(f'new_cf_{i}') == '1' and bool(name)
+        offers.append({'column': i, 'heading': heading, 'name': name, 'type': kind, 'picked': picked,
+                       'samples': values[:3], 'empty': not values})
+        if not picked:
+            continue
+        same = by_name.get(normalise(name))
+        if same is not None and same.pk not in taken:   # already a field with this name: use it, don't make a second
+            taken.add(same.pk)
+            chosen.append(Custom(f'cf{same.pk}', same.name, same.field_type, i, same, list(same.options or [])))
+        elif same is None:
+            chosen.append(Custom(f'new{i}', name, kind, i, None, options_from(values) if kind == 'select' else []))
+    return chosen, offers
+
+
+def custom_value(custom, text, date_order):
+    """(value, problem) for one cell going into a custom field. A value of None means it's left out."""
+    text = text.strip()
+    if not text:
+        return None, ''
+    if custom.type == 'boolean':
+        value = yes_no(text)
+        return value, '' if value is not None else f'{custom.name} "{text}" isn\'t a yes or a no, so it was left out.'
+    if custom.type == 'date':
+        value = parse_date(text, date_order)
+        return value, '' if value else f'{custom.name} "{text}" isn\'t a date I can read, so it was left out.'
+    if custom.type == 'select':
+        value = next((o for o in custom.options if o.lower() == text.lower()), None)
+        return value, '' if value else (f'{custom.name} "{text}" isn\'t one of its choices '
+                                        f'({", ".join(custom.options)}), so it was left out.')
+    return text[:1000], ''
+
+
 # ── Reading rows ──────────────────────────────────────────────────────────
 
 DATE_FORMATS = {
@@ -278,7 +405,7 @@ class Row:
         return self.kind != 'lead' and self.duplicate_of is None and bool(self.name)
 
 
-def read_rows(org, rows, mapping, date_order):
+def read_rows(org, rows, mapping, date_order, custom=()):
     """[Row] for every row of the file, with what will happen to each."""
     from progression.models import ProgressionStage
 
@@ -318,6 +445,12 @@ def read_rows(org, rows, mapping, date_order):
                     row.problems.append(f'Date of birth {value:%d %b %Y} is in the future, so it was left out.')
                 else:
                     row.values[key] = value
+        for c in custom:
+            value, problem = custom_value(c, cells[c.column] if c.column < len(cells) else '', date_order)
+            if value is not None:
+                row.values[c.key] = value
+            if problem:
+                row.problems.append(problem)
         row.kind = kind_of(raw.get('status', '')) if 'status' in mapping else 'member'
         if raw.get('rank'):
             row.stage, problem = match_rank(raw['rank'], stages)
@@ -363,13 +496,13 @@ def match_rank(text, stages):
 
 # ── Importing ─────────────────────────────────────────────────────────────
 
-def import_rows(org, rows, include_former, user=None):
+def import_rows(org, rows, include_former, user=None, custom=()):
     """Create the members (with guardian and grade). Returns a summary dict."""
     from progression.models import MemberProgression, ProgressionSystem
 
-    from .models import Guardian, Member, MemberNote
+    from .models import CustomField, Guardian, Member, MemberNote
     today = timezone.localdate()
-    label = 'your old system'
+    label = 'your old platform'
     created = former = graded = 0
     defaults = []
     if org.has_feature('grades'):
@@ -378,6 +511,15 @@ def import_rows(org, rows, include_former, user=None):
             if stage:
                 defaults.append(stage)
     with transaction.atomic():
+        field_ids, made = {}, 0
+        order = CustomField.objects.filter(organisation=org).count()
+        for c in custom:
+            if c.existing is None:
+                c.existing = CustomField.objects.create(organisation=org, name=c.name, field_type=c.type,
+                                                        options=c.options, order=order)
+                order += 1
+                made += 1
+            field_ids[c.key] = str(c.existing.pk)
         for row in rows:
             if not row.importable or (row.kind == 'former' and not include_former):
                 continue
@@ -395,6 +537,8 @@ def import_rows(org, rows, include_former, user=None):
                 licence_number=v.get('licence_number', '')[:100], licence_expiry=v.get('licence_expiry'),
                 is_active=row.kind != 'former',
                 joining_fee_settled=True,   # existing members of the club, brought over: never charged one
+                custom_field_values={field_ids[c.key]: (v[c.key].isoformat() if isinstance(v[c.key], date) else v[c.key])
+                                     for c in custom if c.key in v},
             )
             _fit(member)
             member.save()
@@ -418,7 +562,7 @@ def import_rows(org, rows, include_former, user=None):
                                                      notes='Auto-assigned on registration.')
             created += 1
             former += row.kind == 'former'
-    return {'created': created, 'former': former, 'graded': graded}
+    return {'created': created, 'former': former, 'graded': graded, 'custom_fields_made': made}
 
 
 def _fit(member):
@@ -437,6 +581,8 @@ def cell(row, key):
             return {'text': row.stage.name, 'muted': False}
         return {'text': row.values.get('rank') or '—', 'muted': True}
     value = row.values.get(key)
+    if isinstance(value, bool):
+        return {'text': 'Yes' if value else 'No', 'muted': False}
     if isinstance(value, date):
         return {'text': f'{value:%d %b %Y}', 'muted': False}
     return {'text': value or '—', 'muted': not value}
