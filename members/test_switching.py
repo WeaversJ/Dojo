@@ -291,12 +291,14 @@ class AccessTests(SwitchTestBase):
         self.client.force_login(coach)
         self.assertIn(self.client.get(self.url).status_code, (302, 403))
 
-    def test_upload_page_is_a_quick_switch_with_every_export_guide(self):
+    def test_upload_page_is_a_quick_switch(self):
         page = self.client.get(self.url)
         self.assertContains(page, 'Quick switch')
+        self.assertContains(page, 'From any other system or a spreadsheet')
         self.assertNotContains(page, 'Which system are you moving from?')
+        self.assertNotContains(page, '<details')
         for name in ('Mindbody', 'Gymdesk', 'Mat Track', '1Club', 'BMABA'):
-            self.assertContains(page, f'<summary class="fw-semibold">Exporting from {name}</summary>', html=True)
+            self.assertNotContains(page, name)
 
     def test_import_data_page_links_to_it(self):
         page = self.client.get(reverse('org_import', kwargs={'org_slug': self.org.slug}))
